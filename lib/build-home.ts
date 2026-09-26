@@ -48,7 +48,7 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   if(bottom<1.65&&top>1.2)obstacle(x,z,w,d,name);
   if(bottom===0){const base=box(x,.055,z,w+.018,.11,d+.018,trim);base.castShadow=false}
  }
- type Opening={a:number;b:number;kind:'door'|'window';sill?:number;h?:number;balcony?:boolean;hinge?:'start'|'end';swing?:'reverse'};
+ type Opening={a:number;b:number;kind:'door'|'window';sill?:number;h?:number;balcony?:boolean;hinge?:'start'|'end';swing?:'reverse';pocket?:'start'|'end'};
  function wall(axis:'x'|'z',fixed:number,start:number,end:number,t:number,openings:Opening[]=[],name='Wall'){
   let cursor=start;const part=(a:number,b:number,lo=0,hi=2.7)=>{if(b-a<.001)return;wallPart(axis==='x'?(a+b)/2:fixed,axis==='x'?fixed:(a+b)/2,axis==='x'?b-a:t,axis==='x'?t:b-a,lo,hi,name)};
   for(const o of [...openings].sort((a,b)=>a.a-b.a)){
@@ -63,7 +63,11 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
     else obstacle(axis==='x'?c+w/4:fixed,axis==='x'?fixed:c-w/4,axis==='x'?w/2:.09,axis==='x'?.09:w/2,'Sliding glass panel');
    }else{
     box(-w/2-.025,1.06,0,.055,2.15,t+.045,wood,g);box(w/2+.025,1.06,0,.055,2.15,t+.045,wood,g);box(0,2.135,0,w+.08,.065,t+.045,wood,g);
-    if(name!=='Hall connection'){
+    if(name!=='Hall connection'&&o.pocket){
+     // The leaf slides into a pocket frame inside the partition. Only its edge and a flush pull stay visible.
+     const s=(o.pocket==='start')===(axis==='x')?-1:1;
+     box(s*(w/2-.025),1.025,0,.05,2.05,.042,mat('#c1ae8f'),g).name='Pocket door edge';box(s*(w/2-.052),1.05,0,.006,.20,.03,brass,g);
+    }else if(name!=='Hall connection'){
      const hingeAtEnd=o.hinge==='end',leaf=new T.Group();leaf.position.x=hingeAtEnd?w/2-.02:-w/2+.02;leaf.rotation.y=(hingeAtEnd?1:-1)*(o.swing==='reverse'?-1:1)*Math.PI*.49;g.add(leaf);const sign=hingeAtEnd?-1:1;box(sign*(w/2-.04),1.025,0,w-.08,2.05,.04,o.balcony?glass:mat('#c1ae8f'),leaf).name='Open door leaf';box(sign*(w-.15),1.03,.05,.1,.025,.03,black,leaf);
     }
    }
@@ -86,7 +90,12 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  // Guest closure and its 90 cm hall door remain part of the proposed design.
  wall('z',3.9375,1,4.7,.125,[{a:3.4,b:4.3,kind:'door',h:2.1,swing:'reverse'}],'Guest hall door');wall('x',3.0625,4,8,.125,[{a:4.7,b:5.6,kind:'door',h:2.1,swing:'reverse'}]);
  wall('x',4.6375,0,3.875,.125,[],'Closed guest south partition');
- if(layout!=='original'){
+ if(layout==='suite'){
+  // Version 2: 12.5 cm partitions align with the utility and guest walls and suit standard pocket-door frames.
+  // The common hall stays outside the suite. The door slides into the wall north of the opening.
+  wall('x',4.6375,3.875,5,.125,[],'Suite partition');
+  wall('z',4.9375,4.575,8.25,.125,[{a:6.45,b:7.45,kind:'door',h:2.15,pocket:'start'}],'Suite partition');
+ }else if(layout==='social'){
   // The outer face aligns with the utility wall. The common hall stays outside the suite.
   wall('x',4.625,3.875,5,.15,[],'Suite partition');
   wall('z',4.925,4.55,8.25,.15,[{a:6.45,b:7.45,kind:'door',h:2.15,swing:'reverse'}],'Suite partition');
@@ -275,6 +284,91 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   rectObstacle(11.25,7.78,1.82,.44,Math.PI,'Dining media cabinet');
   fixtures.push({name:'Television',x:11.25,z:7.89,w:screenW,d:.045,rotation:Math.PI});
  }
+ function suiteKitchen(){
+  // Version 2: fridge, sink, dishwasher, hob, and oven are in one run on the north wall.
+  // The run starts at the service shaft. A shallow pull-out larder fills the space in front of it.
+  const back=3.725,front=4.445,top=2.58,shaftX0=10.33,shaftX1=10.67,fridgeX1=11.27,endX=14.17,handle=mat('#5e594c');
+  const larderW=shaftX1-shaftX0,larderD=front-3.995,larder=group((shaftX0+shaftX1)/2,3.995+larderD/2);larder.name='Kitchen larder pull-out';
+  box(0,top/2,0,larderW,top,larderD,walnut,larder,.01);box(0,top/2+.02,larderD/2+.012,larderW-.018,top-.1,.025,walnut,larder,.006);box(larderW/2-.06,1.25,larderD/2+.035,.014,.55,.02,bronze,larder,.004);
+  rectObstacle(larder.position.x,larder.position.z,larderW,larderD,0,'Kitchen larder pull-out');
+  const fridgeW=fridgeX1-shaftX1,fridgeD=front-back,fridge=group((shaftX1+fridgeX1)/2,back+fridgeD/2);fridge.name='Kitchen fridge column';
+  box(0,top/2,0,fridgeW,top,fridgeD,walnut,fridge,.01);
+  for(const [y,h]of [[.47,.80],[1.40,1.02],[2.23,.62]])box(0,y,fridgeD/2+.012,fridgeW-.018,h-.02,.025,walnut,fridge,.006);
+  for(const [y,h]of [[.72,.30],[1.20,.55],[2.05,.20]])box(fridgeW/2-.07,y,fridgeD/2+.035,.014,h,.02,bronze,fridge,.004);
+  rectObstacle(fridge.position.x,fridge.position.z,fridgeW,fridgeD,0,'Kitchen fridge column');
+  fixtures.push({name:'Fridge',x:fridge.position.x,z:fridge.position.z,w:fridgeW,d:fridgeD,rotation:0});
+  const w=endX-fridgeX1,x=(fridgeX1+endX)/2,z=4.105,d=.68,g=group(x,z);g.name='Kitchen counter';
+  box(0,.44,0,w,.84,d,walnut,g);box(0,.055,.33,w-.02,.10,.03,black,g);
+  // Module widths: landing, sink, dishwasher, preparation, hob with oven, landing.
+  const modules:[string,number][]=[['drawers',.42],['sink',.60],['dishwasher',.60],['drawers',.30],['oven',.60],['drawers',.38]];
+  let left=-w/2,sinkX=0,hobX=0;
+  for(const [kind,mw]of modules){
+   const xx=left+mw/2;
+   if(kind==='drawers')for(let row=0;row<3;row++){box(xx,.24+row*.25,d/2+.012,mw-.016,.232,.025,ivory,g,.009);box(xx,.345+row*.25,d/2+.029,Math.min(.30,mw-.1),.012,.012,handle,g)}
+   else if(kind==='sink'){sinkX=xx;for(const s of [-1,1])box(xx+s*mw/4,.49,d/2+.012,mw/2-.016,.73,.025,ivory,g,.009);for(const s of [-1,1])box(xx+s*.05,.80,d/2+.029,.012,.12,.012,handle,g)}
+   else if(kind==='dishwasher'){box(xx,.49,d/2+.012,mw-.016,.73,.025,ivory,g,.009);box(xx,.80,d/2+.029,.30,.012,.012,handle,g)}
+   else{hobX=xx;box(xx,.12,d/2+.012,mw-.016,.14,.025,ivory,g,.009);box(xx,.52,d/2+.014,mw-.016,.58,.03,black,g,.012);box(xx,.49,d/2+.031,mw-.10,.38,.006,mat('#3b403a',.16),g);box(xx,.76,d/2+.04,mw-.14,.018,.028,bronze,g,.006)}
+   left+=mw;
+  }
+  box(.01,.91,0,w+.02,.07,d+.04,travertine,g,.025);box(w/2,.49,0,.04,.81,d+.035,travertine,g);
+  box(0,1.31,-.332,w,.76,.027,travertine,g);box(0,2.13,-.13,w,.90,.40,walnut,g,.012);
+  for(let i=0;i<5;i++)box(-w/2+(i+.5)*w/5,2.13,.085,w/5-.012,.875,.025,ivory,g,.006);
+  box(0,1.665,.025,w-.08,.016,.025,new T.MeshStandardMaterial({color:'#fff5d4',emissive:'#ffda99',emissiveIntensity:1.4}),g);
+  box(hobX,.958,0,.58,.022,.50,black,g,.022);for(const xx of [-.13,.13])for(const zz of [-.12,.12]){const ring=mesh(new T.TorusGeometry(.075,.004,5,28),mat('#8a918a'),g);ring.rotation.x=-Math.PI/2;ring.position.set(hobX+xx,.972,zz)}
+  box(hobX,1.655,-.03,.62,.045,.24,black,g);
+  sink(x+sinkX,.96,4.08,.56,.43);
+  rectObstacle(x,z,w+.02,d+.05,0,'Kitchen counter');
+  fixtures.push({name:'Sink',x:x+sinkX,z,w:.56,d:.43,rotation:0},{name:'Hob',x:x+hobX,z,w:.58,d:.50,rotation:0},{name:'Oven',x:x+hobX,z,w:.60,d,rotation:0});
+  const tray=group(endX-.2,4.02);box(0,.96,0,.30,.02,.26,walnut,tray,.03);cylinder(-.07,1.075,0,.06,.21,white,tray);cylinder(.07,1.04,0,.055,.14,clay,tray);
+ }
+ function chaiseSofa(x0:number,x1:number,backZ:number,chaiseEnd:number,color:T.Material,side:'east'|'west'='east'){
+  // A 2.20 m sofa with a chaise at one end. The low chaise does not block the view of the TV.
+  const s=side==='east'?1:-1,w=x1-x0,d=.95,cw=.90,cx=(x0+x1)/2,cz=backZ+d/2,cl=chaiseEnd-backZ,chaiseX=s*(w/2-cw/2),chaiseZ=-d/2+cl/2,g=group(cx,cz);g.name='Sofa with chaise';
+  box(-s*cw/2,.30,.02,w-cw,.42,.90,color,g,.12);box(chaiseX,.30,chaiseZ+.02,cw,.42,cl-.04,color,g,.12);
+  box(0,.67,-d/2+.095,w,.57,.19,color,g,.085);box(-s*(w/2-.10),.52,.02,.20,.52,.93,color,g,.085);
+  const seatW=(w-cw-.2)/2;for(let i=0;i<2;i++)box(-s*(w/2-.2-seatW*(i+.5)),.535,.07,seatW-.012,.16,.66,color,g,.07);
+  box(chaiseX,.535,chaiseZ+.1,cw-.03,.16,cl-.3,color,g,.07);
+  for(const [xx,finish,rz]of [[-w*.3,cream,-.16],[.05,blush,.1],[w/2-cw/2,cream,.12]] as [number,T.Material,number][]){const p=box(s*xx,.78,-d/2+.26,.40,.40,.16,finish,g,.09);p.rotation.z=s*rz;p.rotation.x=.14}
+  box(chaiseX,.62,chaiseZ+cl/2-.35,cw-.1,.025,.5,cream,g,.025);
+  const mainEnd=cz+(d+.03)/2,chaiseCentre=side==='east'?x1-cw/2:x0+cw/2;
+  rectObstacle(cx,cz,w,d+.03,0,'Sofa');rectObstacle(chaiseCentre,(mainEnd+chaiseEnd)/2,cw,chaiseEnd-mainEnd,0,'Sofa chaise');
+  contact(cx,cz,w+.3,d+.3);contact(chaiseCentre,backZ+cl/2,cw+.3,cl+.3);
+  fixtures.push({name:'Sofa with chaise',x:cx,z:cz,w,d:cl,rotation:0});
+ }
+ function suiteLiving(){
+  // Version 2 keeps only the kitchen, one dining table, one sofa, and a TV on the wall.
+  // The table points to the east window. It seats six: three chairs and a three-seat bench against the south wall.
+  // The bench stops at the square column. A wall bench needs no chair clearance behind it.
+  const tableX=13.05,tableZ=7.125,tableW=1.70,tableD=.85;
+  const table=group(tableX,tableZ);table.name='Dining table with wall bench';
+  box(0,.76,0,tableW,.065,tableD,walnut,table,.045);
+  for(const xx of [-.63,.63])for(const zz of [-.26,.26])box(xx,.375,zz,.07,.72,.07,walnut,table,.01);
+  box(0,.80,0,1.50,.012,.28,linen,table,.012);cylinder(0,.818,0,.22,.028,wood,table);vase(0,.835,0,.09,table);cylinder(.15,.90,.02,.04,.11,glow,table);
+  rectObstacle(tableX,tableZ,tableW,tableD,0,'Dining table');fixtures.push({name:'Dining table',x:tableX,z:tableZ,w:tableW,d:tableD,rotation:0});contact(tableX,tableZ,2.0,1.15);
+  const benchW=1.80,benchX=13.95-benchW/2,benchZ=8-.265,bench=group(benchX,benchZ);bench.name='Dining wall bench';
+  box(0,.05,-.03,benchW-.06,.10,.40,black,bench);box(0,.25,-.04,benchW,.30,.45,walnut,bench,.018);
+  for(let i=0;i<3;i++)box(-benchW/2+(i+.5)*benchW/3,.44,-.045,benchW/3-.015,.08,.43,olive,bench,.035);
+  box(0,.72,.215,benchW,.46,.10,olive,bench,.04);
+  box(-.52,.64,.13,.38,.32,.12,cream,bench,.06).rotation.x=-.12;box(.55,.64,.13,.36,.30,.12,blush,bench,.06).rotation.x=-.1;
+  rectObstacle(benchX,benchZ,benchW,.53,0,'Dining bench');fixtures.push({name:'Dining bench',x:benchX,z:benchZ,w:benchW,d:.53,rotation:0});contact(benchX,benchZ,2.0,.7);
+  for(const dx of [-.55,0,.55])chair(tableX+dx,tableZ-tableD/2-.08,0,cream,false,'Dining chair');
+  box(tableX,2.65,tableZ,.94,.035,.09,black,upper);
+  const blueGlass=new T.MeshPhysicalMaterial({color:'#567a82',transparent:true,opacity:.45,roughness:.15,side:T.DoubleSide,depthWrite:false});
+  for(const [dx,y]of [[-.38,2.14],[0,2.03],[.38,2.12]]){const xx=tableX+dx;cylinder(xx,(2.63+y+.15)/2,tableZ,.006,2.63-y-.15,black,upper);cylinder(xx,y,tableZ,.11,.28,blueGlass,upper);sphere(xx,y-.02,tableZ,.04,glow,upper)}
+  const diningLight=new T.PointLight('#ffddb2',1.2,5,2);diningLight.position.set(tableX,1.94,tableZ);lights.push(diningLight);root.add(diningLight);
+  botanicalPrint(tableX-.45,1.55,7.96,.55,.74,0,Math.PI);botanicalPrint(tableX+.45,1.55,7.96,.55,.74,1,Math.PI);
+  // The sofa faces a 55 inch TV on the solid south wall, about 3 m from the window.
+  // The chaise is at the west end, so the walkway to the table stays open.
+  const sofaX=10.265;chaiseSofa(9.165,11.365,5.72,7.35,olive,'west');wovenRug(sofaX,7.2,2.2,1.35);
+  const tv=group(sofaX,7.965,Math.PI);tv.name='Wall TV';
+  // The slatted wall panel hides the cables and stops at the concrete column. It is part of the wall finish.
+  const slats=new T.Group();slats.position.set(sofaX,0,7.965);slats.rotation.y=Math.PI;upper.add(slats);
+  box(0,1.25,-.025,1.80,2.30,.02,walnut,slats,.004);for(let i=0;i<29;i++)box(-.84+i*.06,1.25,-.011,.03,2.30,.009,wood,slats);
+  box(0,1.12,.010,1.23,.71,.03,black,tv,.008).name='Television';box(0,1.12,.0265,1.20,.675,.004,mat('#26322e',.2),tv);
+  box(0,.66,.02,.95,.07,.09,black,tv,.02);
+  rectObstacle(sofaX,7.965,1.80,.07,Math.PI,'Wall TV');fixtures.push({name:'Television',x:sofaX,z:7.965,w:1.23,d:.03,rotation:Math.PI});
+  cylinder(sofaX,2.685,6.95,.22,.03,glow,upper);const loungeLight=new T.PointLight('#ffe0b1',1.2,5,2);loungeLight.position.set(sofaX,2.45,6.95);lights.push(loungeLight);root.add(loungeLight);
+ }
  function toilet(x:number,z:number,rot=0,name='WC'){
   const g=group(x,z,rot);g.name=name;
   const body=mesh(new T.LatheGeometry([new T.Vector2(.085,.14),new T.Vector2(.11,.19),new T.Vector2(.17,.27),new T.Vector2(.22,.36),new T.Vector2(.21,.435)],36),white,g);body.scale.set(.92,1,1.24);
@@ -381,6 +475,62 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   linenPendant(2.95,6.35);linenPendant(1.1,8.50);
   storage(6.31,6.65,1.35,.26,-Math.PI/2,2.54,'Shallow hall storage');
  }
+ function floatingBedside(x:number,z:number){
+  // A wall-hung drawer keeps the floor clear. The small reading light has a narrow downward beam.
+  const g=group(x,z);g.name='Floating bedside';
+  box(0,.47,0,.50,.18,.38,walnut,g,.012);box(0,.47,.192,.46,.14,.012,ivory,g,.004);box(0,.49,.201,.14,.012,.012,bronze,g,.003);
+  box(0,.566,0,.52,.012,.40,stone,g,.004);book(-.11,.586,-.03,.20,.024,.15,g,sage);cylinder(.13,.64,.02,.045,.13,white,g,.03);
+  box(0,1.22,-.18,.08,.12,.02,brass,g,.006);beam([0,1.22,-.17],[0,1.31,.03],.014,brass,g);
+  cylinder(0,1.25,.05,.065,.12,brass,g,.03);cylinder(0,1.187,.05,.058,.006,glow,g);
+  rectObstacle(x,z,.52,.40,0,'Bedside table');contact(x,z,.6,.5);
+ }
+ function suiteMasterSuite(){
+  // Version 2 only. Closed storage on the east wall and opposite the bed. The wall above the bed stays clear.
+  // The bed is centred on the free floor between the window wall and the new wardrobe.
+  const wardrobeFront=4.275,bedX=wardrobeFront/2,bedZ=5.84,storageH=2.65;
+  wovenRug(bedX,6.35,3.2,2.0);
+  const mainBed=bed(bedX,bedZ,2,2);mainBed.name='Suite king bed';
+  box(bedX,.77,4.785,3.60,1.45,.12,cream,furniture,.04);
+  for(let i=1;i<9;i++)box(bedX-1.8+i*.4,.77,4.848,.012,1.36,.008,linen,furniture);
+  for(const side of [-1,1])floatingBedside(bedX+side*1.355,5.035);
+  fixtures.push({name:'Suite king bed',x:bedX,z:bedZ,w:2,d:2,rotation:0});
+  // East wall: a 60 cm wardrobe north of the door. It stands free of the pocket-door section of the wall.
+  // All bedroom and dressing storage uses the same sliding fronts and the same 2.65 m top.
+  closedCabinet((wardrobeFront+4.875)/2,(4.7+6.40)/2,1.70,4.875-wardrobeFront,storageH,-Math.PI/2,'Bedroom wardrobe',0,true);
+  // Wall opposite the bed: 40 cm storage with pull-out rails, shelves, and drawers. About 0.78 m stays clear at the foot of the bed.
+  // Sliding doors need no opening space in front of the bed.
+  const storageDepth=.40,storageFront=8.125-storageDepth,dressingBack=2.55;
+  closedCabinet((dressingBack+4.875)/2,8.125-storageDepth/2,4.875-dressingBack,storageDepth,storageH,Math.PI,'Bedroom storage wall',0,true);
+  // Between the curtain and the square column: open shelves flush with the column face.
+  const niche=group(.125,7.33);niche.name='Column niche shelf';
+  for(const zz of [-.16,.16])box(0,1.30,zz,.25,2.60,.02,walnut,niche);box(-.115,1.30,0,.02,2.60,.30,walnut,niche);
+  for(let i=0;i<6;i++)box(0,.08+i*.48,0,.25,.025,.30,walnut,niche);
+  for(let i=0;i<3;i++)book(-.02,.25+i*.96,-.08+i*.05,.16,.22,.12,niche,[sage,clay,cream][i]);vase(0,1.53,.05,.06,niche);
+  rectObstacle(.125,7.33,.25,.34,0,'Column niche shelf');
+  closedCabinet(1.14,9.57,2.20,.60,storageH,Math.PI,'Dressing wardrobe south',0,true,true);
+  // The east wardrobe meets the storage wall at one corner: the same front line, its back on the wall line, and the same top.
+  // Its south end stays clear of the south wardrobe front. A flush filler closes the corner gap.
+  const runEnd=9.214,runW=runEnd-storageFront;
+  closedCabinet(dressingBack-.30,storageFront+runW/2,runW,.60,storageH,-Math.PI/2,'Dressing wardrobe east',0,true);
+  box(dressingBack-.60+.0225,storageH/2,(runEnd+9.27)/2,.045,storageH,9.27-runEnd,walnut,furniture);
+  wovenRug(1.20,8.55,1.40,1.20);
+  // Dressing window: a seat with deep drawers below and a cabinet above. The glass between them stays clear.
+  // The seat starts at the square column and stops at the south wardrobe.
+  const seat=group(.225,8.625);seat.name='Dressing window seat';
+  box(0,.21,0,.45,.38,1.25,walnut,seat,.01);
+  for(const zz of [-.31,.31]){box(.226,.22,zz,.014,.30,.60,ivory,seat,.004);box(.236,.31,zz,.012,.012,.24,bronze,seat,.003)}
+  box(0,.445,0,.44,.07,1.23,cream,seat,.03);box(-.05,.60,.46,.30,.26,.12,blush,seat,.05);
+  rectObstacle(.225,8.625,.45,1.25,0,'Dressing window seat');contact(.225,8.625,.6,1.4);
+  const overWindow=group(.20,8.629);overWindow.name='Dressing cabinet above window';
+  box(0,2.45,0,.40,.46,1.258,walnut,overWindow,.008);for(const zz of [-.3145,.3145])box(.2065,2.45,zz,.012,.43,.62,ivory,overWindow,.004);
+  // A linen curtain on a ceiling track can close the dressing at night. It is shown open.
+  // The track is on the same line as the cabinet fronts, from the column to the east wardrobe.
+  const runFace=dressingBack-.60;
+  box((.25+runFace)/2,2.685,storageFront,runFace-.25,.025,.04,black,upper);
+  for(let i=0;i<7;i++)box(.29+i*.042,1.345,storageFront+Math.sin(i*1.3)*.03,.05,2.63,.04,linen,upper,.012);
+  linenPendant(bedX,6.35);linenPendant(1.1,8.50);
+  storage(6.31,6.65,1.35,.26,-Math.PI/2,2.54,'Shallow hall storage');
+ }
  function cloud(parent:T.Object3D,x:number,y:number,z:number,scale=1,flat=false){
   const g=new T.Group();g.position.set(x,y,z);g.scale.setScalar(scale);parent.add(g);
   for(const [xx,yy,r]of [[-.24,0,.17],[0,.10,.23],[.24,.02,.18],[.06,-.05,.18]])sphere(xx,yy,0,r,flat?glow:cream,g,1,.85,flat?.19:1);
@@ -467,8 +617,9 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  }
 
  // Reference colours and seating, within the checked room dimensions.
- if(layout!=='original')masterSuite();else luxuryLiving();
- grandKitchen();grandDining();
+ // Version 2 has its own bedroom suite, kitchen, and living room. Versions 1 and 3 keep their shared code.
+ if(layout==='suite'){suiteMasterSuite();suiteKitchen();suiteLiving();}
+ else{if(layout==='social')masterSuite();else luxuryLiving();grandKitchen();grandDining();}
  slidingWardrobe(6.93,6.80,1.80,.42,'Hall coat wardrobe');
  slidingWardrobe(8.57,3.05,1.00,.60,'Small hall wardrobe');
 
