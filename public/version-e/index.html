@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ap. 6 + 7 – model 3D</title>
+<style>
+:root{--bg:#f4f2ec;--panel:#fbfaf6;--ink:#24211d;--muted:#6b645a;--line:#ddd6ca;--accent:#8a6a48;--accent-ink:#fff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1d1c1a;--panel:#262522;--ink:#eee9e1;--muted:#aaa196;--line:#3a3833;--accent:#c9a27a;--accent-ink:#1d1c1a}}
+:root[data-theme="dark"]{--bg:#1d1c1a;--panel:#262522;--ink:#eee9e1;--muted:#aaa196;--line:#3a3833;--accent:#c9a27a;--accent-ink:#1d1c1a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+#app{position:fixed;inset:0}
+#view{position:absolute;inset:0}
+#view canvas{display:block;outline:none}
+.bar{position:absolute;left:12px;right:12px;top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
+.group{pointer-events:auto;display:flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.group button{appearance:none;border:0;background:transparent;color:var(--ink);font:inherit;padding:7px 11px;border-radius:7px;cursor:pointer;min-height:36px}
+.group button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.group button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.num{font-weight:600;margin-right:4px;opacity:.8}
+.note{position:absolute;left:12px;bottom:12px;max-width:min(560px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--muted);font-size:13px}
+.note strong{color:var(--ink)}
+.rooms{position:absolute;right:12px;bottom:12px;max-height:50vh;overflow:auto;pointer-events:auto}
+.rooms .group{flex-direction:column;align-items:stretch}
+.rooms button{text-align:left}
+#walkhint{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;text-align:center;pointer-events:auto}
+#walkhint button{margin-top:8px;appearance:none;border:0;background:var(--accent);color:var(--accent-ink);padding:9px 14px;border-radius:8px;font:inherit;cursor:pointer}
+.touchpad{display:none;position:absolute;left:12px;bottom:84px;grid-template-columns:repeat(3,48px);gap:6px;pointer-events:auto}
+.touchpad button{width:48px;height:48px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:18px}
+@media (max-width:640px){.note{display:none}.rooms{max-height:32vh}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app">
+ <div id="view" aria-label="Model 3D interactiv al apartamentelor 6 și 7"></div>
+ <div class="bar">
+  <div class="group" id="layouts" role="group" aria-label="Variantă de amenajare"></div>
+  <div class="group" id="modes" role="group" aria-label="Vedere">
+   <button data-mode="overview" aria-pressed="true">3D</button>
+   <button data-mode="plan" aria-pressed="false">Plan</button>
+   <button data-mode="walk" aria-pressed="false">Plimbare</button>
+  </div>
+  <div class="group" role="group" aria-label="Opțiuni">
+   <button id="furn" aria-pressed="true">Mobilier</button>
+   <button id="night" aria-pressed="false">Noapte</button>
+   <button id="inside" aria-pressed="false" title="Bucătăria: click pe un sertar sau o ușă ca s-o deschizi. Butonul deschide sau închide tot.">Deschide tot</button>
+  </div>
+ </div>
+ <div class="rooms"><div class="group" id="rooms" role="group" aria-label="Încăperi"></div></div>
+ <div class="note" id="note"></div>
+ <div id="walkhint"><div>W A S D sau săgeți pentru mers · mouse pentru privit · Shift = mai repede · Esc = ieșire</div><button id="startwalk">Începe plimbarea</button></div>
+ <div class="touchpad" id="touchpad">
+  <span></span><button data-k="KeyW" aria-label="Înainte">▲</button><span></span>
+  <button data-k="KeyA" aria-label="Stânga">◀</button><button data-k="KeyS" aria-label="Înapoi">▼</button><button data-k="KeyD" aria-label="Dreapta">▶</button>
+ </div>
+</div>
+<script type="module">
+globalThis.BASE_PATH = new URL('.', location.href).pathname.replace(/\/$/, '');
+import {HomeScene} from './lib/home-scene.js';
+import {layoutOptions, isLayoutVersion} from './lib/layouts.js';
+
+const params = new URLSearchParams(location.search);
+let layout = params.get('layout');
+if (!isLayoutVersion(layout)) layout = 'luxE';
+const notes = {
+ luxE: '<strong>E · Daybed de citit</strong> – la fel ca D, dar biroul ei nu mai are nici banca de la fereastră, nici canapeaua extensibilă. Un daybed de 90×200, lângă fereastră, e locul ei de citit; pentru oaspeți se trage a doua saltea de dedesubt (click pe ea). Fereastra rămâne liberă. Dulapul de jocuri din peretele de cafea e acum bibliotecă deschisă, iar cele 10–20 de jocuri stau în bufet.'
+};
+const view = document.getElementById('view');
+const hint = document.getElementById('walkhint');
+let scene;
+scene = new HomeScene(view, {
+ onLock: v => { hint.style.display = (scene && scene.mode === 'walk' && !v) ? 'block' : 'none'; },
+ onPosition: () => {}
+}, layout);
+scene.last = performance.now(); scene.animate(scene.last);
+window.__scene = scene;
+
+const L = document.getElementById('layouts');
+function renderLayouts(){
+ L.innerHTML = '';
+ for (const o of layoutOptions) {
+  const b = document.createElement('button');
+  b.setAttribute('aria-pressed', String(o.id === layout));
+  b.innerHTML = `<span class="num">${o.number}</span>${o.name}`;
+  b.onclick = () => { layout = o.id; scene.setLayout(layout); if (typeof applyInside === 'function') applyInside(); params.set('layout', layout); history.replaceState(null, '', '?' + params); renderLayouts(); renderRooms(); };
+  L.appendChild(b);
+ }
+ document.getElementById('note').innerHTML = (notes[layout] || '') + '<br><span style="font-size:12px">Model 3D: <a href="https://github.com/alex-alecu/intre-lacuri-residence" style="color:inherit">alex-alecu/intre-lacuri-residence</a> · versiunea E (ap. 6 + 7) adăugată peste el.</span>';
+}
+function renderRooms(){
+ const R = document.getElementById('rooms'); R.innerHTML = '';
+ for (const r of scene.home.rooms.filter(r => r.primary)) {
+  const b = document.createElement('button'); b.textContent = r.name; b.onclick = () => scene.goToRoom(r.id); R.appendChild(b);
+ }
+}
+renderLayouts(); renderRooms();
+const modes = document.getElementById('modes');
+modes.addEventListener('click', e => {
+ const m = e.target.closest('button')?.dataset.mode; if (!m) return;
+ scene.setMode(m);
+ for (const b of modes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+ hint.style.display = m === 'walk' ? 'block' : 'none';
+ document.getElementById('touchpad').style.display = (m === 'walk' && scene.touch) ? 'grid' : 'none';
+});
+document.getElementById('startwalk').onclick = () => { hint.style.display = 'none'; scene.lock(); };
+const furn = document.getElementById('furn');
+furn.onclick = () => { const v = furn.getAttribute('aria-pressed') !== 'true'; furn.setAttribute('aria-pressed', String(v)); scene.setFurniture(v); };
+const night = document.getElementById('night');
+night.onclick = () => { const v = night.getAttribute('aria-pressed') !== 'true'; night.setAttribute('aria-pressed', String(v)); scene.setNight(v); };
+const inside = document.getElementById('inside');
+// kitchen fronts open on click (lib/kitchen-units.js); this button opens / closes them all
+function applyInside(){ const u = scene.units, on = u.allOpen; inside.style.display = u.has ? '' : 'none'; inside.setAttribute('aria-pressed', String(on)); inside.textContent = on ? 'Închide tot' : 'Deschide tot'; }
+inside.onclick = () => { scene.units.setAll(!scene.units.allOpen); };
+scene.units.onChange = applyInside;
+applyInside();
+for (const b of document.querySelectorAll('#touchpad button')) {
+ b.addEventListener('pointerdown', e => { e.preventDefault(); scene.setTouchKey(e.pointerId, b.dataset.k); });
+ for (const ev of ['pointerup','pointercancel','pointerleave']) b.addEventListener(ev, e => scene.setTouchKey(e.pointerId, null));
+}
+</script>
+</body>
+</html>

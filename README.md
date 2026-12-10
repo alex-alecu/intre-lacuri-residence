@@ -61,3 +61,7 @@ Automated browser image and interaction checks were not run. The local preview r
 Run `npm run test:touch` to check multiple fingers, input cancellation, pause, keyboard input, touch view modes, and portrait framing. These are code checks. A physical iPad was not available for device tests.
 
 The three reference photos guide the room colours, materials, and furniture style. The botanical wall prints use a generated image at `public/artwork/botanical-pair.jpg`. The original reference photos are not website assets.
+
+## Versiunea E (ap. 6 + 7)
+
+`public/version-e/` is a separate, self-contained viewer built on this model for the combined flats 6 and 7: one day side, one quiet side, a light-oak kitchen with click-to-open drawers and doors, and a reading daybed. It is published at https://alex-alecu.github.io/intre-lacuri-residence/version-e/. It loads Three.js 0.186 from jsDelivr and does not change the main viewer or its checks. Click a drawer or door to open it and see what is stored inside; **Deschide tot** opens everything. These are design proposals, not site measurements.

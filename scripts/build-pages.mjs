@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -24,6 +24,9 @@ for (const file of ['measurements.json', 'home-icon.svg', 'artwork/botanical-pai
   mkdirSync(dirname(resolve(output, file)), {recursive: true});
   copyFileSync(resolve(root, 'public', file), resolve(output, file));
 }
+// Version E (ap. 6 + 7): a self-contained static viewer, published as-is under /version-e/.
+cpSync(resolve(root, 'public/version-e'), resolve(output, 'version-e'), {recursive: true});
+assert.ok(existsSync(resolve(output, 'version-e/index.html')), 'The version E viewer is exported.');
 assert.ok(!existsSync(resolve(output, 'plans')), 'The original plan documents are excluded.');
 const html = readFileSync(resolve(output, 'index.html'), 'utf8');
 assert.ok(html.includes('Acasă, împreună'), 'The Romanian home page is present.');
