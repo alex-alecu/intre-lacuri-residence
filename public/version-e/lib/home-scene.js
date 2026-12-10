@@ -3,7 +3,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildHome } from './build-home.js';
 import { canOccupy } from './navigation.js';
-import './layouts.js';
 import { disposeModel } from './dispose-model.js';
 import { WalkInput } from './walk-input.js';
 import { sitePath } from './site-path.js';
@@ -38,7 +37,7 @@ export class HomeScene {
     environment;
     transition = null;
     abort = new AbortController();
-    constructor(host, callbacks, layout = 'original'){
+    constructor(host, callbacks){
         this.host = host;
         this.callbacks = callbacks;
         this.renderer = new T.WebGLRenderer({
@@ -83,7 +82,7 @@ export class HomeScene {
         this.sun.shadow.radius = 3;
         this.artwork = new T.TextureLoader().load(sitePath('/artwork/botanical-pair.jpg'));
         this.artwork.colorSpace = T.SRGBColorSpace;
-        this.home = buildHome(this.artwork, layout);
+        this.home = buildHome(this.artwork);
         this.scene.add(this.home.root);
         this.home.lights.forEach((l)=>l.intensity = 1.2);
         this.ground = new T.Mesh(new T.PlaneGeometry(300, 300), new T.MeshStandardMaterial({
@@ -129,7 +128,7 @@ export class HomeScene {
         this.renderer.domElement.addEventListener('pointermove', this.pointerMove, o);
         this.renderer.domElement.addEventListener('webglcontextlost', this.contextLost, o);
         this.renderer.domElement.addEventListener('webglcontextrestored', this.contextRestored, o);
-        this.units = new KitchenUnits(this); // click-to-open kitchen fronts + labels (layout D)
+        this.units = new KitchenUnits(this); // click-to-open kitchen fronts + labels
         this.units.attach(this.home);
         this.animate(0);
     }
@@ -342,8 +341,8 @@ export class HomeScene {
         this.clearKeys();
         if (this.mode === 'walk') {
             this.placeAt(r.visit[0], r.visit[1]);
-            this.yaw = typeof r.yaw === 'number' ? r.yaw : id === 'guest' && this.home.layout !== 'original' ? -1.0 : id === 'connection' ? -Math.PI / 2 : id === 'dressing' ? Math.PI : id === 'living' && this.home.layout !== 'original' ? 1.35 : id === 'kitchen' && this.home.layout === 'social' ? -Math.PI / 2 : 0;
-            this.pitch = id === 'guest' && this.home.layout !== 'original' ? -.12 : 0;
+            this.yaw = r.yaw;
+            this.pitch = 0;
             this.callbacks.onPosition({
                 x: this.player.x,
                 z: this.player.z,
@@ -356,31 +355,6 @@ export class HomeScene {
                 target
             };
         }
-    }
-    setLayout(layout) {
-        if (this.home.layout === layout) return;
-        const next = buildHome(this.artwork, layout), previous = this.home;
-        this.unlock();
-        this.transition = null;
-        this.scene.remove(previous.root);
-        this.home = next;
-        this.units.attach(next);
-        this.scene.add(next.root);
-        next.furniture.visible = this.furnished;
-        next.upper.visible = this.mode === 'walk';
-        next.ceiling.visible = this.mode === 'walk';
-        next.lights.forEach((light)=>light.intensity = this.night ? 10 : 1.2);
-        disposeModel(previous.root, previous.textures, [
-            this.artwork
-        ]);
-        this.ensurePlayer();
-        if (this.mode === 'walk') this.camera.position.copy(this.player);
-        this.callbacks.onPosition({
-            x: this.player.x,
-            z: this.player.z,
-            yaw: this.yaw
-        });
-        this.renderer.shadowMap.needsUpdate = true;
     }
     setFurniture(v) {
         this.furnished = v;

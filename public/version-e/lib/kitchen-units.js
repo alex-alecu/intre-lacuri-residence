@@ -1,5 +1,5 @@
 // Click-to-open kitchen units: hover highlight, click to open/close (250 ms ease), one HTML label per open item.
-// The items come from buildHome(...).kitchenUnits (built in luxFurniture, layout D); label text lives in kitchen-labels.js.
+// The items come from buildHome(...).kitchenUnits (built in luxFurniture); label text lives in kitchen-labels.js.
 // Picking tests a ray against each front's own box (no scene raycast, no allocations per frame).
 import * as T from 'three';
 
@@ -65,7 +65,7 @@ export class KitchenUnits {
 
     get has() { return this.items.length > 0; }
 
-    // called with every new home (constructor and setLayout), before the old one is disposed
+    // called with the home built by buildHome
     attach(home) {
         this.setHover(null);
         for (const it of this.items) it.el?.remove();

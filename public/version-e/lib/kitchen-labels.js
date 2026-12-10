@@ -1,9 +1,9 @@
-// Kitchen labels for layout D (luxD): what is inside each door / drawer.
+// Kitchen labels: what is inside each door / drawer.
 // EDIT HERE. One entry per clickable item. `id` must match an id in the unit list in luxFurniture
-// (tools/lux.js, spliced into lib/build-home.js); several fronts that share an id open together
+// (lib/build-home.js); several fronts that share an id open together
 // (a pair of doors) and show one label. `label` = first line, `sub` = optional smaller second line.
 // An id with no entry here still opens, it just shows no label.
-// Text from brief/lux/STORAGE.md (section c), units per DESIGN.md (g). "liber" = space left free for later.
+// "liber" = space left free for later.
 export const KITCHEN_LABELS = [
     { id: 'trundle', label: 'Pat de oaspeți: a doua saltea', sub: 'se trage de sub daybed · pat dublu' },
     { id: 'laundry', label: 'Mașina de spălat + uscătorul', sub: 'coloană: uscătorul deasupra · detergenți sus' },

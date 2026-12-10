@@ -19,6 +19,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1
 .group button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .group button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .num{font-weight:600;margin-right:4px;opacity:.8}
+.title{display:flex;align-items:center;padding:7px 11px;min-height:36px;border-radius:7px;background:var(--accent);color:var(--accent-ink)}
 .note{position:absolute;left:12px;bottom:12px;max-width:min(560px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--muted);font-size:13px}
 .note strong{color:var(--ink)}
 .rooms{position:absolute;right:12px;bottom:12px;max-height:50vh;overflow:auto;pointer-events:auto}
@@ -38,7 +39,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1
 <div id="app">
  <div id="view" aria-label="Model 3D interactiv al apartamentelor 6 și 7"></div>
  <div class="bar">
-  <div class="group" id="layouts" role="group" aria-label="Variantă de amenajare"></div>
+  <div class="group"><span class="title"><span class="num">E</span>Daybed de citit</span></div>
   <div class="group" id="modes" role="group" aria-label="Vedere">
    <button data-mode="overview" aria-pressed="true">3D</button>
    <button data-mode="plan" aria-pressed="false">Plan</button>
@@ -51,7 +52,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1
   </div>
  </div>
  <div class="rooms"><div class="group" id="rooms" role="group" aria-label="Încăperi"></div></div>
- <div class="note" id="note"></div>
+ <div class="note"><strong>E · Daybed de citit</strong> – la fel ca D, dar biroul ei nu mai are nici banca de la fereastră, nici canapeaua extensibilă. Un daybed de 90×200, lângă fereastră, e locul ei de citit; pentru oaspeți se trage a doua saltea de dedesubt (click pe ea). Fereastra rămâne liberă. Dulapul de jocuri din peretele de cafea e acum bibliotecă deschisă, iar cele 10–20 de jocuri stau în bufet.<br><span style="font-size:12px">Model 3D: <a href="https://github.com/alex-alecu/intre-lacuri-residence" style="color:inherit">alex-alecu/intre-lacuri-residence</a> · versiunea E (ap. 6 + 7) adăugată peste el.</span></div>
  <div id="walkhint"><div>W A S D sau săgeți pentru mers · mouse pentru privit · Shift = mai repede · Esc = ieșire</div><button id="startwalk">Începe plimbarea</button></div>
  <div class="touchpad" id="touchpad">
   <span></span><button data-k="KeyW" aria-label="Înainte">▲</button><span></span>
@@ -61,43 +62,24 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1
 <script type="module">
 globalThis.BASE_PATH = new URL('.', location.href).pathname.replace(/\/$/, '');
 import {HomeScene} from './lib/home-scene.js';
-import {layoutOptions, isLayoutVersion} from './lib/layouts.js';
 
-const params = new URLSearchParams(location.search);
-let layout = params.get('layout');
-if (!isLayoutVersion(layout)) layout = 'luxE';
-const notes = {
- luxE: '<strong>E · Daybed de citit</strong> – la fel ca D, dar biroul ei nu mai are nici banca de la fereastră, nici canapeaua extensibilă. Un daybed de 90×200, lângă fereastră, e locul ei de citit; pentru oaspeți se trage a doua saltea de dedesubt (click pe ea). Fereastra rămâne liberă. Dulapul de jocuri din peretele de cafea e acum bibliotecă deschisă, iar cele 10–20 de jocuri stau în bufet.'
-};
 const view = document.getElementById('view');
 const hint = document.getElementById('walkhint');
 let scene;
 scene = new HomeScene(view, {
  onLock: v => { hint.style.display = (scene && scene.mode === 'walk' && !v) ? 'block' : 'none'; },
  onPosition: () => {}
-}, layout);
+});
 scene.last = performance.now(); scene.animate(scene.last);
 window.__scene = scene;
 
-const L = document.getElementById('layouts');
-function renderLayouts(){
- L.innerHTML = '';
- for (const o of layoutOptions) {
-  const b = document.createElement('button');
-  b.setAttribute('aria-pressed', String(o.id === layout));
-  b.innerHTML = `<span class="num">${o.number}</span>${o.name}`;
-  b.onclick = () => { layout = o.id; scene.setLayout(layout); if (typeof applyInside === 'function') applyInside(); params.set('layout', layout); history.replaceState(null, '', '?' + params); renderLayouts(); renderRooms(); };
-  L.appendChild(b);
- }
- document.getElementById('note').innerHTML = (notes[layout] || '') + '<br><span style="font-size:12px">Model 3D: <a href="https://github.com/alex-alecu/intre-lacuri-residence" style="color:inherit">alex-alecu/intre-lacuri-residence</a> · versiunea E (ap. 6 + 7) adăugată peste el.</span>';
-}
 function renderRooms(){
  const R = document.getElementById('rooms'); R.innerHTML = '';
  for (const r of scene.home.rooms.filter(r => r.primary)) {
   const b = document.createElement('button'); b.textContent = r.name; b.onclick = () => scene.goToRoom(r.id); R.appendChild(b);
  }
 }
-renderLayouts(); renderRooms();
+renderRooms();
 const modes = document.getElementById('modes');
 modes.addEventListener('click', e => {
  const m = e.target.closest('button')?.dataset.mode; if (!m) return;
