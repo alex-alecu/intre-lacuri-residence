@@ -4,7 +4,7 @@ import * as T from 'three';
 // The replacement fronts must hide the complete storage opening, including its upper shelves.
 export function verifyClosedStorage(home){
   const names=home.layout==='original'?['Child closed storage']:
-    ['Children sliding wardrobe','Dressing wardrobe south','Dressing wardrobe east','Office storage wall','Office wall cabinets','Gaming media cabinet','Office storage table',...(home.layout==='suite'?['Bedroom wardrobe','Bedroom storage wall']:[])];
+    ['Children sliding wardrobe','Dressing wardrobe south','Dressing wardrobe east','Office storage wall','Office wall cabinets','Gaming media cabinet',...(home.layout==='social'?['Office games tower','Office cable tower']:['Office storage table']),'Bedroom wardrobe','Bedroom storage wall',...(home.layout==='social'?['Studio wardrobe']:[])];
   for(const name of names){
     const group=home.furniture.getObjectByName(name);
     assert.ok(group,`${home.layout}: ${name} is present`);

@@ -3,10 +3,12 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {rooms,shell,balconies} from './plan';
 import type {Obstacle} from './navigation';
 import {getLayout,type LayoutVersion} from './layouts';
+import {floorShadows,outlook,veneer} from './interior-finishes';
 import {buildChildRoom} from './build-child-room';
-export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
+export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original',guestBedOpen=false){
  const root=new T.Group(),furniture=new T.Group(),upper=new T.Group(),ceiling=new T.Group();
  root.add(furniture,upper,ceiling);upper.visible=false;ceiling.visible=false;
+ const overhead=new T.Group();furniture.add(overhead);
  const fixtures:{name:string;x:number;z:number;w:number;d:number;rotation:number}[]=[];
  const obstacles:Obstacle[]=[],lights:T.PointLight[]=[],textures:T.Texture[]=[];
  const mat=(color:string,roughness=.7,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
@@ -30,12 +32,43 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  const olive=mat('#798065',.95),blush=mat('#d5b8a8',.97),cream=mat('#eee5d6',.98);
  olive.map=linen.map;cream.map=linen.map;blush.map=linen.map;
  const glow=new T.MeshStandardMaterial({color:'#fff1ca',emissive:'#ffd99a',emissiveIntensity:1.2});
+ const horizon=layout==='social'?outlook():null;
+ if(horizon){
+  upper.add(horizon);
+  const grain=veneer();wood.map=walnut.map=grain;
+  wood.color.set('#ccaa83');walnut.color.set('#916443');olive.color.set('#69735a');
+  plaster.color.set('#f5f3ed');ivory.color.set('#ede9de');
+  oak.color.set('#eee8dd');oakMap.repeat.set(.41,.70);
+  for(const fabric of [olive,cream,blush]){
+   fabric.bumpMap=linen.map;fabric.bumpScale=.009;
+  }
+ }
  if(artwork)textures.push(artwork);
  function mesh(geo:T.BufferGeometry,material:T.Material,parent:T.Object3D=root){const m=new T.Mesh(geo,material);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
  function box(x:number,y:number,z:number,w:number,h:number,d:number,m:T.Material=plaster,parent:T.Object3D=root,round=0){const o=mesh(round?new RoundedBoxGeometry(w,h,d,2,Math.min(round,w/3,h/3,d/3)):new T.BoxGeometry(w,h,d),m,parent);o.position.set(x,y,z);return o}
+ // Horizontal profiles keep the plan radius independent of panel thickness.
+ // Local +Z is the exposed edge. Backs against partitions and adjoining modules stay square.
+ function millwork(x:number,y:number,z:number,w:number,h:number,d:number,r:number,finish:T.Material,parent:T.Object3D,ends:'front'|'all'|'left'|'right'='front',cutout?:T.Path){
+  const lip=Math.min(.005,h*.21),a=w/2-lip,b=d/2-lip,rad=Math.min(a,b,r-lip);
+  const left=ends==='right'?0:rad,right=ends==='left'?0:rad,back=ends==='all'?rad:0;
+  const outline=new T.Shape();
+  outline.moveTo(-a+left,-b);outline.lineTo(a-right,-b);
+  if(right)outline.absarc(a-right,-b+right,right,-Math.PI/2,0,false);
+  outline.lineTo(a,b-back);
+  if(back)outline.absarc(a-back,b-back,back,0,Math.PI/2,false);
+  outline.lineTo(-a+back,b);
+  if(back)outline.absarc(-a+back,b-back,back,Math.PI/2,Math.PI,false);
+  outline.lineTo(-a,-b+left);
+  if(left)outline.absarc(-a+left,-b+left,left,Math.PI,1.5*Math.PI,false);
+  if(cutout)outline.holes.push(cutout);
+  const geo=new T.ExtrudeGeometry(outline,{depth:h-2*lip,bevelSegments:3,bevelSize:lip,bevelThickness:lip,curveSegments:8});
+  const panel=mesh(geo,finish,parent);panel.rotation.x=-Math.PI/2;panel.position.set(x,y-h/2+lip,z);
+  panel.userData.radius=r;
+  return panel;
+ }
  function cylinder(x:number,y:number,z:number,r:number,h:number,m:T.Material,parent:T.Object3D=furniture,rTop=r){const o=mesh(new T.CylinderGeometry(rTop,r,h,32),m,parent);o.position.set(x,y,z);return o}
  function sphere(x:number,y:number,z:number,r:number,m:T.Material,parent:T.Object3D=furniture,sx=1,sy=1,sz=1){const o=mesh(new T.SphereGeometry(r,18,12),m,parent);o.position.set(x,y,z);o.scale.set(sx,sy,sz);return o}
- function obstacle(x:number,z:number,w:number,d:number,name:string,isFurniture=false){obstacles.push({x,z,w,d,name,furniture:isFurniture})}
+ function obstacle(x:number,z:number,w:number,d:number,name:string,isFurniture=false){obstacles.push({x,z,w,d,name,furniture:isFurniture,...(layout==='social'&&(name.startsWith('Studio ')||name.startsWith('Kitchen ')||name==='Coffee station'||name==='Shallow kitchen drawers'||name.startsWith('Store ')||name==='Rolling shoe cabinet'||name==='Hall coat wardrobe'||name==='Entry bench'||name==='Dressing wardrobe east'||name==='Dressing wardrobe south'||name==='Bedroom storage wall')?{solid:true}:{})})}
  function footprint(points:number[][],material:T.Material,y=0,depth=.18,parent:T.Object3D=root){const shape=new T.Shape(points.map(([x,z])=>new T.Vector2(x,-z)));const o=mesh(new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false}),material,parent);o.rotation.x=-Math.PI/2;o.position.y=y-depth;return o}
  footprint(shell,oak);
  for(const b of balconies)footprint(b.points,teak,-.025,.16);
@@ -67,7 +100,7 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
      // The leaf slides into a pocket frame inside the partition. Only its edge and a flush pull stay visible.
      const s=(o.pocket==='start')===(axis==='x')?-1:1;
      box(s*(w/2-.025),1.025,0,.05,2.05,.042,mat('#c1ae8f'),g).name='Pocket door edge';box(s*(w/2-.052),1.05,0,.006,.20,.03,brass,g);
-    }else if(name!=='Hall connection'){
+    }else if(name!=='Hall connection'&&!(layout==='social'&&name==='Entry wall')){
      const hingeAtEnd=o.hinge==='end',leaf=new T.Group();leaf.position.x=hingeAtEnd?w/2-.02:-w/2+.02;leaf.rotation.y=(hingeAtEnd?1:-1)*(o.swing==='reverse'?-1:1)*Math.PI*.49;g.add(leaf);const sign=hingeAtEnd?-1:1;box(sign*(w/2-.04),1.025,0,w-.08,2.05,.04,o.balcony?glass:mat('#c1ae8f'),leaf).name='Open door leaf';box(sign*(w-.15),1.03,.05,.1,.025,.03,black,leaf);
     }
    }
@@ -82,7 +115,27 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  wall('x',10.1,-.4,3.95,.4);
  wall('x',10.025,3.95,8.25,.25,[{a:5.091,b:5.991,kind:'door',h:2.1},{a:6.85,b:7.75,kind:'door',h:2.1}],'Entry wall');
  // Close the original entry doors. The stair landing is outside the model.
- for(const x of [5.541,7.30]){box(x,1.055,10.025,.86,2.11,.07,mat('#656f56'),upper);obstacle(x,10.025,.9,.1,'Closed apartment entrance');box(x+.29,1,9.97,.12,.025,.035,brass,upper)}
+ for(const x of [5.541,7.30]){
+  const secondary=layout==='social'&&x===5.541;
+  const leaf=box(x,1.055,10.025,.86,2.11,.07,secondary?ivory:mat('#656f56'),upper);
+  leaf.name='Apartment entry leaf';
+  obstacle(x,10.025,.9,.1,'Closed apartment entrance');
+  box(x+.29,1,9.97,.12,.025,.035,brass,upper);
+  if(secondary){
+   box(x+.29,.98,9.980,.047,.224,.017,black,upper,.007);
+   box(x+.29,.932,9.965,.023,.036,.012,brass,upper,.003);
+   box(x,2.42,9.88,.914,.54,.028,walnut,upper,.007);
+   for(let i=0;i<28;i++)box(x-.446+i*.033,2.42,9.861,.016,.53,.013,wood,upper,.004);
+   box(x,2.16,9.852,.87,.012,.02,glow,upper);
+   const light=new T.PointLight('#ffe3bf',1.2,2.5,2);
+   light.position.set(x,2.35,9.12);root.add(light);lights.push(light);
+   for(const hx of [5.36,7.34]){
+    cylinder(hx,2.683,8.73,.11,.025,glow,upper);
+   }
+   const eastLight=new T.PointLight('#ffe3bf',1.2,2.6,2);
+   eastLight.position.set(7.34,2.46,8.73);root.add(eastLight);lights.push(eastLight);
+  }
+ }
  wall('x',8.125,8.25,14.6,.25);wall('z',8.125,7.75,10.15,.25);
  wall('z',8.125,0,5.575,.25);wall('x',5.7,6.45,8.25,.25);
  wall('x',5.6375,6.075,6.45,.125);
@@ -90,36 +143,19 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  // Guest closure and its 90 cm hall door remain part of the proposed design.
  wall('z',3.9375,1,4.7,.125,[{a:3.4,b:4.3,kind:'door',h:2.1,swing:'reverse'}],'Guest hall door');wall('x',3.0625,4,8,.125,[{a:4.7,b:5.6,kind:'door',h:2.1,swing:'reverse'}]);
  wall('x',4.6375,0,3.875,.125,[],'Closed guest south partition');
- if(layout==='suite'){
-  // Version 2: 12.5 cm partitions align with the utility and guest walls and suit standard pocket-door frames.
+ if(layout!=='original'){
+  // Both suites: 12.5 cm partitions align with the utility and guest walls and suit standard pocket-door frames.
   // The common hall stays outside the suite. The door slides into the wall north of the opening.
   wall('x',4.6375,3.875,5,.125,[],'Suite partition');
   wall('z',4.9375,4.575,8.25,.125,[{a:6.45,b:7.45,kind:'door',h:2.15,pocket:'start'}],'Suite partition');
- }else if(layout==='social'){
-  // The outer face aligns with the utility wall. The common hall stays outside the suite.
-  wall('x',4.625,3.875,5,.15,[],'Suite partition');
-  wall('z',4.925,4.55,8.25,.15,[{a:6.45,b:7.45,kind:'door',h:2.15,swing:'reverse'}],'Suite partition');
-  // Keep the open leaf solid in walking mode, including with furniture hidden.
-  obstacle(4.445,7.43,.92,.07,'Suite door leaf');
  }
  wall('z',6.1375,3.125,5.7,.125,[{a:3.325,b:4.125,kind:'door',h:2.1,hinge:'end'}]);
  wall('x',2.4375,8.25,10.2,.125,[{a:9.25,b:10.05,kind:'door',h:2.1,hinge:'end',swing:'reverse'}]);
- wall('z',10.2625,0,3.725,.125,[{a:2.6,b:3.5,kind:'door',h:2.1}]);
- if(layout==='social'){
-  wall('x',3.6625,10.325,10.70,.125,[],'Retained island support');
-  // The low wall stays whole in the overview, below the stone cap.
-  box(11.925,.675,3.6625,2.45,1.35,.125,plaster).name='Island half wall';
-  obstacle(11.925,3.6625,2.45,.125,'Island half wall');
-  // The wall cap and shaft finish remain visible when furniture is hidden.
-  box(11.925,1.375,3.5125,2.45,.05,.43,travertine).name='Island stone cap';
-  obstacle(11.925,3.5125,2.45,.43,'Island stone cap');
-  for(const [bottom,top,parent]of [[0,.95,root],[.95,2.7,upper]] as const){
-   box(10.5125,(bottom+top)/2,3.581,.375,top-bottom,.025,walnut,parent);
-   box(10.6875,(bottom+top)/2,3.80,.025,top-bottom,.39,walnut,parent);
-  }
- }else wall('x',3.6625,10.325,14.2,.125);
+ // Keep the kitchen wall intact. A pocket door leaves both balcony approaches clear.
+ wall('z',10.2625,0,3.725,.125,[{a:2.6,b:3.5,kind:'door',h:2.1,pocket:layout==='social'?'start':undefined}]);
+ wall('x',3.6625,10.325,14.2,.125);
  wall('x',3.6625,8.25,8.8,.125,[],'East hall partition');
- wall('x',8.1875,2.55,5,.125);wall('z',2.6125,8.25,9.9,.125);wall('z',4.9375,8.25,9.9,.125,[{a:8.35,b:9.15,kind:'door',h:2.1}]);
+ wall('x',8.1875,2.55,5,.125);wall('z',2.6125,8.25,9.9,.125);wall('z',4.9375,8.25,9.9,.125,[{a:8.35,b:9.15,kind:'door',h:2.1,...(layout==='social'?{hinge:'end' as const,swing:'reverse' as const}:{})}]);
  // Concrete columns have their own retained footprints.
  for(const [x,z,w,d]of [[0,1.1,.5,.7],[0,7.75,.5,.5],[8.125,.5,.25,1.5],[14.325,.5,.25,1.5],[14.2,8.125,.5,.7],[8.125,8.95,.25,2.4]])wallPart(x,z,w,d,0,2.7,'Retained concrete column');
  // Closed service shafts are part of the room footprint, not free floor space.
@@ -169,10 +205,10 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   book(-.12,.435,0,.24,.03,.20,g,cream);vase(Math.min(.20,w/2-.075),.415,-.02,.06,g);rectObstacle(x,z,w,d,0,'Coffee table');contact(x,z,w+.3,d+.3);
  }
  function chair(x:number,z:number,rot=0,color=sage,desk=false,name='Chair'){const g=group(x,z,rot);box(0,.47,0,.5,.13,.49,color,g,.075);box(0,.72,-.20,.5,.50,.12,color,g,.07);if(desk){cylinder(0,.25,0,.035,.43,black,g);for(let i=0;i<5;i++){const a=i*Math.PI*2/5,o=box(Math.sin(a)*.12,.07,Math.cos(a)*.12,.035,.035,.28,black,g);o.rotation.y=a;cylinder(Math.sin(a)*.25,.05,Math.cos(a)*.25,.033,.035,black,g)}}else for(const xx of [-.18,.18])for(const zz of [-.17,.17])box(xx,.23,zz,.035,.44,.035,wood,g);rectObstacle(x,z,.55,.58,rot,name);contact(x,z,.8,.8);return g}
- function desk(x:number,z:number,rot=0,w=1.5,name='Office desk'){const g=group(x,z,rot);box(0,.755,0,w,.055,.68,wood,g,.018);for(const xx of [-w/2+.09,w/2-.09]){box(xx,.37,0,.04,.73,.56,black,g);box(xx,.73,0,.035,.035,.61,black,g)}box(0,1.09,-.18,.62,.36,.035,black,g,.014);box(0,1.09,-.158,.57,.31,.009,mat('#68767a',.35),g);box(0,.89,-.18,.04,.22,.035,black,g);box(0,.798,-.13,.24,.015,.15,black,g);box(0,.796,.15,.4,.018,.14,mat('#a3a5a0'),g,.008);box(.31,.798,.17,.07,.025,.1,black,g,.018);book(-w/2+.20,.78,-.10,.21,.026,.29,g,sage);cylinder(.52,.83,-.15,.047,.11,white,g);rectObstacle(x,z,w,.68,rot,name);contact(x,z,w+.3,1);return g}
+ function desk(x:number,z:number,rot=0,w=1.5,name='Office desk'){const g=group(x,z,rot);if(layout==='social')millwork(0,.755,0,w,.055,.68,.10,wood,g).name='Curved desktop';else box(0,.755,0,w,.055,.68,wood,g,.018);for(const xx of [-w/2+.09,w/2-.09]){if(name==='Gaming worktop'&&xx<0)continue;box(xx,.37,0,.04,.73,.56,black,g);box(xx,.73,0,.035,.035,.61,black,g)}box(0,1.09,-.18,.62,.36,.035,black,g,.014);box(0,1.09,-.158,.57,.31,.009,mat('#68767a',.35),g);box(0,.89,-.18,.04,.22,.035,black,g);box(0,.798,-.13,.24,.015,.15,black,g);box(0,.796,.15,.4,.018,.14,mat('#a3a5a0'),g,.008);box(.31,.798,.17,.07,.025,.1,black,g,.018);book(-w/2+.20,.78,-.10,.21,.026,.29,g,sage);cylinder(.52,.83,-.15,.047,.11,white,g);rectObstacle(x,z,w,.68,rot,name);contact(x,z,w+.3,1);return g}
  function wardrobe(x:number,z:number,w:number,d:number,rot=0){const g=group(x,z,rot);box(0,1.17,0,w,2.34,d,wood,g,.012);const count=Math.round(w/.55);for(let i=0;i<count;i++){box(-w/2+(i+.5)*w/count,1.19,d/2+.013,w/count-.018,2.25,.025,mat('#c9bea6'),g,.008);box(-w/2+(i+.85)*w/count,1.14,d/2+.038,.012,.32,.016,brass,g)}rectObstacle(x,z,w,d,rot,'Wardrobe');contact(x,z,w+.25,d+.3)}
  function bed(x:number,z:number,w:number,d:number,rot=0,child=false){const g=group(x,z,rot),h=child?.24:.43;
-  box(0,h-.12,0,w+.13,.26,d+.12,wood,g,.045);box(0,h+.06,0,w,.24,d,linen,g,.1);box(0,child?.48:.67,-d/2-.045,w+.18,child?.85:1.25,.12,child?wood:sage,g,.04);
+  if(layout==='social')millwork(0,h-.12,0,w+.13,.26,d+.12,.105,wood,g);else box(0,h-.12,0,w+.13,.26,d+.12,wood,g,.045);box(0,h+.06,0,w,.24,d,linen,g,.1);box(0,child?.48:.67,-d/2-.045,w+.18,child?.85:1.25,.12,child?wood:sage,g,.04);
   box(0,h+.195,d*.18,w+.015,.10,d*.63,child?blush:mat('#d2c9b4'),g,.065);
   for(let i=0;i<(child?1:2);i++){const xx=child?0:(i?1:-1)*w*.24;box(xx,h+.23,-d*.31,w*(child?.72:.43),.18,.43,linen,g,.1)}
   box(0,h+.25,d*.36,w+.04,.035,.43,child?mat('#9ba887'):mat('#a1866b'),g,.035);
@@ -220,59 +256,71 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  function slidingWardrobe(x:number,z:number,w:number,d:number,name:string){
   const g=group(x,z,Math.PI/2);g.name=name;
   // Total depth includes sliding fronts and recessed handles.
-  box(0,1.21,-.02,w,2.40,d-.04,wood,g,.012);
+  if(layout==='social')millwork(0,1.21,-.02,w,2.40,d-.04,.048,wood,g);else box(0,1.21,-.02,w,2.40,d-.04,wood,g,.012);
   for(const xx of [-w/4,w/4]){box(xx,1.48,d/2-.025,w/2-.024,1.76,.030,ivory,g,.009);box(xx+w/4-.13,1.43,d/2-.007,.016,.30,.012,brass,g,.005);box(xx,.32,d/2-.026,w/2-.024,.43,.030,ivory,g,.009);box(xx,.43,d/2-.008,.22,.016,.012,brass,g,.004)}
   rectObstacle(x,z,w,d,Math.PI/2,name);contact(x,z,d+.23,w+.25);
   fixtures.push({name,x,z,w,d,rotation:Math.PI/2});
  }
+ function sinkProfile(cx:number,cy:number,a:number,b:number){
+  const path=new T.Path(),r=.043;
+  path.moveTo(cx-a+r,cy-b);
+  path.lineTo(cx+a-r,cy-b);path.absarc(cx+a-r,cy-b+r,r,-Math.PI/2,0,false);
+  path.lineTo(cx+a,cy+b-r);path.absarc(cx+a-r,cy+b-r,r,0,Math.PI/2,false);
+  path.lineTo(cx-a+r,cy+b);path.absarc(cx-a+r,cy+b-r,r,Math.PI/2,Math.PI,false);
+  path.lineTo(cx-a,cy-b+r);path.absarc(cx-a+r,cy-b+r,r,Math.PI,1.5*Math.PI,false);
+  return path;
+ }
  function sink(x:number,y:number,z:number,w:number,d:number,rot=0,parent:T.Object3D=furniture){
   const g=new T.Group();g.position.set(x,y,z);g.rotation.y=rot;parent.add(g);
-  box(0,0,0,w,.025,d,white,g,.075);box(0,.006,0,w-.09,.025,d-.09,mat('#aaa99c',.35),g,.06);box(0,-.015,0,w-.14,.03,d-.14,white,g,.05);
+  if(layout==='social'&&parent===furniture&&x>10){
+   const steel=mat('#797f79',.34,.42);
+   const sides=new T.Shape(sinkProfile(0,0,w/2+.006,d/2+.006).getPoints());
+   sides.holes.push(sinkProfile(0,0,w/2,d/2));
+   const bowl=mesh(new T.ExtrudeGeometry(sides,{depth:.157,bevelEnabled:false}),steel,g);
+   bowl.rotation.x=-Math.PI/2;bowl.position.y=-.194;
+   millwork(0,-.193,0,w,.009,d,.043,steel,g,'all');
+   cylinder(0,-.186,0,.043,.005,bronze,g);cylinder(0,-.182,0,.031,.004,black,g);
+   cylinder(0,.011,-d/2-.045,.024,.027,bronze,g);
+   cylinder(.105,.046,-d/2-.042,.017,.089,bronze,g);
+   box(.105,.093,-d/2-.018,.015,.008,.075,bronze,g);
+  }else{
+   box(0,0,0,w,.025,d,white,g,.075);box(0,.006,0,w-.09,.025,d-.09,mat('#aaa99c',.35),g,.06);box(0,-.015,0,w-.14,.03,d-.14,white,g,.05);
+  }
   const curve=new T.CatmullRomCurve3([new T.Vector3(0,.02,-d/2-.045),new T.Vector3(0,.28,-d/2-.045),new T.Vector3(0,.32,-.06),new T.Vector3(0,.22,.02)]);
   mesh(new T.TubeGeometry(curve,18,.012,8,false),bronze,g);return g;
  }
  function grandKitchen(){
-  const open=layout==='social',x=open?11.925:12.43,z=4.105,w=open?2.33:3.34,d=.68,g=group(x,z);g.name='Kitchen counter';
+  const x=12.43,z=4.105,w=3.34,d=.68,g=group(x,z);g.name='Kitchen counter';
   box(0,.44,0,w,.84,d,walnut,g);box(0,.055,.33,w-.08,.10,.03,black,g);
   for(let i=0;i<6;i++){const xx=-w/2+(i+.5)*w/6;for(let row=0;row<3;row++){box(xx,.24+row*.25,d/2+.012,w/6-.016,.232,.025,ivory,g,.009);box(xx,.345+row*.25,d/2+.029,w/6-.03,.012,.012,mat('#5e594c'),g)}}
   box(0,.91,0,w+.06,.07,d+.04,travertine,g,.025);for(const xx of [-w/2,w/2])box(xx,.49,0,.045,.81,d+.035,travertine,g);
-  if(!open){
   box(0,1.31,-.332,w,.76,.027,travertine,g);box(0,2.13,-.13,w,.90,.40,walnut,g,.012);
   for(let i=0;i<6;i++)box(-w/2+(i+.5)*w/6,2.13,.085,w/6-.012,.875,.025,ivory,g,.006);
   box(0,1.665,.025,w-.08,.016,.025,new T.MeshStandardMaterial({color:'#fff5d4',emissive:'#ffda99',emissiveIntensity:1.4}),g);
-  }
   box(.58,.958,0,.72,.022,.49,black,g,.022);for(const xx of [.37,.78])for(const zz of [-.13,.13]){const ring=mesh(new T.TorusGeometry(.075,.004,5,28),mat('#8a918a'),g);ring.rotation.x=-Math.PI/2;ring.position.set(xx,.972,zz)}
-  if(!open)box(.58,1.655,-.03,.77,.045,.24,black,g);
+  box(.58,1.655,-.03,.77,.045,.24,black,g);
   sink(11.13,.96,4.08,.66,.43);
   const towers=storage(8.60,4.68,1.80,.65,Math.PI/2,2.54,'Kitchen fridge oven pantry',walnut);
   for(const yy of [.84,1.50]){box(0,yy,.358,.55,.46,.035,black,towers,.015);box(0,yy-.025,.381,.47,.29,.008,mat('#3b403a',.16),towers);box(0,yy+.14,.397,.43,.018,.028,bronze,towers);for(const xx of [-.16,.16])sphere(xx,yy+.19,.388,.013,bronze,towers)}
   box(-.42,1.34,.379,.012,.85,.025,bronze,towers);box(.43,1.3,.379,.012,.32,.025,bronze,towers);
   rectObstacle(x,z,w+.06,d+.05,0,'Kitchen counter');
-  if(!open){const tray=group(13.68,4.08);box(0,.96,0,.46,.02,.30,walnut,tray,.035);cylinder(-.12,1.075,0,.075,.22,white,tray);cylinder(.10,1.04,0,.07,.15,clay,tray);vase(14.0,.95,4.27,.075);}
-  if(open){
-  const sideboard=group(9.1,7.83,Math.PI);sideboard.scale.z=.30/.449;box(0,.49,0,1.35,.64,.40,walnut,sideboard,.012);
-  for(const xx of [-.58,.58])for(const zz of [-.15,.15])box(xx,.12,zz,.035,.24,.035,walnut,sideboard);
-  for(const xx of [-.335,.335]){box(xx,.49,.208,.62,.54,.024,wood,sideboard);for(let i=0;i<10;i++)box(xx-.27+i*.06,.49,.225,.016,.51,.008,walnut,sideboard);for(let i=0;i<8;i++)box(xx,.26+i*.065,.23,.60,.014,.008,walnut,sideboard)}
-  box(0,.83,0,1.38,.045,.43,walnut,sideboard,.012);rectObstacle(9.1,7.83,1.38,.30,Math.PI,'Dining sideboard');vase(9.47,.86,7.84,.07);
-  const mirror=new T.Group();mirror.position.set(9.1,1.65,7.974);mirror.rotation.y=Math.PI;upper.add(mirror);mesh(new T.TorusGeometry(.43,.016,8,56),black,mirror);mesh(new T.CircleGeometry(.417,56),mat('#b5c3b7',.12,.88),mirror).position.z=.008;
-  }
+  {const tray=group(13.68,4.08);box(0,.96,0,.46,.02,.30,walnut,tray,.035);cylinder(-.12,1.075,0,.075,.22,white,tray);cylinder(.10,1.04,0,.07,.15,clay,tray);vase(14.0,.95,4.27,.075);}
  }
  function grandDining(){
-  const open=layout==='social',x=open?12.20:13.05,z=open?1.65:6.20,rotation=open?0:Math.PI/2,g=group(x,z,rotation);g.name='Six seat dining table';
+  const x=13.05,z=6.20,rotation=Math.PI/2,g=group(x,z,rotation);g.name='Six seat dining table';
   const point=(xx:number,zz:number)=>[x+xx*Math.cos(rotation)+zz*Math.sin(rotation),z-xx*Math.sin(rotation)+zz*Math.cos(rotation)] as const;
-  wovenRug(x,z,open?2.9:2.05,open?2.05:2.9);box(0,.76,0,1.90,.065,.90,walnut,g,.045);
-  const legOffset=open?.73:.78,legDepth=open?.28:.31;
+  wovenRug(x,z,2.05,2.9);box(0,.76,0,1.90,.065,.90,walnut,g,.045);
+  const legOffset=.78,legDepth=.31;
   for(const xx of [-legOffset,legOffset])for(const zz of [-legDepth,legDepth])box(xx,.375,zz,.07,.72,.07,walnut,g,.01);
-  for(const xx of [-.47,.47]){chair(...point(xx,-.58),rotation,cream,false,'Dining chair');chair(...point(xx,open?.58:.42),Math.PI+rotation,cream,false,'Dining chair')}
-  const endSeat=open?1.25:1;
+  for(const xx of [-.47,.47]){chair(...point(xx,-.58),rotation,cream,false,'Dining chair');chair(...point(xx,.42),Math.PI+rotation,cream,false,'Dining chair')}
+  const endSeat=1;
   chair(...point(-endSeat,0),Math.PI/2+rotation,cream,false,'Dining chair');chair(...point(endSeat,0),-Math.PI/2+rotation,cream,false,'Dining chair');
   box(0,.80,0,1.75,.012,.30,linen,g,.012);cylinder(0,.818,0,.22,.028,wood,g);vase(0,.835,0,.09,g);cylinder(.15,.90,.02,.04,.11,glow,g);
-  rectObstacle(x,z,1.90,.90,rotation,'Dining table');fixtures.push({name:'Dining table',x,z,w:1.9,d:.9,rotation});contact(x,z,open?2.2:1.2,open?1.2:2.2);
+  rectObstacle(x,z,1.90,.90,rotation,'Dining table');fixtures.push({name:'Dining table',x,z,w:1.9,d:.9,rotation});contact(x,z,1.2,2.2);
   box(x,2.65,z,.94,.035,.09,black,upper).rotation.y=rotation;
   const blueGlass=new T.MeshPhysicalMaterial({color:'#567a82',transparent:true,opacity:.45,roughness:.15,side:T.DoubleSide,depthWrite:false});
   for(const [offset,y]of [[-.38,2.14],[0,2.03],[.38,2.12]]){const [xx,zz]=point(offset,0);cylinder(xx,(2.63+y+.15)/2,zz,.006,2.63-y-.15,black,upper);cylinder(xx,y,zz,.11,.28,blueGlass,upper);sphere(xx,y-.02,zz,.04,glow,upper)}
   const light=new T.PointLight('#ffddb2',1.2,5,2);light.position.set(x,1.94,z);lights.push(light);root.add(light);
-  if(open)return;
   diningCornerSofa();wovenRug(10.70,6.70,2.8,2.50);ovalCoffee(11.25,6.98,.50,.50);
   const media=group(11.25,7.78,Math.PI);media.name='Dining media cabinet';
   box(0,.31,0,1.80,.44,.38,walnut,media,.018);
@@ -284,23 +332,85 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   rectObstacle(11.25,7.78,1.82,.44,Math.PI,'Dining media cabinet');
   fixtures.push({name:'Television',x:11.25,z:7.89,w:screenW,d:.045,rotation:Math.PI});
  }
+ // The 1.76 m west return lines up with the end of the hall partition.
+ // From north to south: a slim pantry, breakfast counter, then the fridge beside the lounge.
+ function kitchenReturn(){
+  const rotation=Math.PI/2,depth=.66,x=8.60;
+  const fridge=group(x,5.19,rotation);fridge.name='Kitchen fridge column';
+  millwork(0,1.31,-.018,.64,2.60,.624,.038,walnut,fridge,'left');
+  for(const [y,h]of [[.455,.71],[1.405,1.17],[2.31,.61]]){
+   millwork(0,y,.307,.616,h-.014,.045,.02,walnut,fridge);
+   box(.232,y,.333,.016,h*.46,.018,bronze,fridge,.006);
+  }
+  for(const y of [.062,2.563])for(let i=0;i<13;i++)box(-.24+i*.04,y,.332,.022,.042,.006,black,fridge,.002);
+  rectObstacle(x,5.19,.64,.69,rotation,'Kitchen fridge column');
+  fixtures.push({name:'Fridge',x,z:5.19,w:.64,d:depth,rotation});
+  const larder=group(x,3.91,rotation);larder.name='Kitchen larder pull-out';
+  millwork(0,1.31,-.016,.32,2.60,.628,.06,walnut,larder,'right');
+  box(-.018,1.335,.31,.268,2.49,.036,walnut,larder,.012);
+  box(-.018,1.18,.34,.014,.47,.02,bronze,larder,.006);
+  rectObstacle(x,3.91,.32,.69,rotation,'Kitchen larder pull-out');
+  const bay=group(x,4.47,rotation);bay.name='Coffee station';
+  box(0,.465,-.02,.795,.87,.61,walnut,bay,.012);
+  for(let i=0;i<3;i++){
+   box(0,.224+i*.268,.304,.777,.246,.035,ivory,bay,.012);
+   box(0,.326+i*.268,.326,.46,.012,.014,bronze,bay,.004);
+  }
+  millwork(0,.923,.007,.797,.044,.66,.036,travertine,bay).name='Coffee worktop';
+  box(0,1.29,-.311,.796,.70,.034,travertine,bay);
+  const canopy=new T.Group();canopy.position.copy(bay.position);canopy.rotation.y=rotation;overhead.add(canopy);
+  box(0,2.12,-.12,.796,.98,.415,walnut,canopy,.01);
+  for(const s of [-1,1])box(s*.198,2.12,.096,.382,.946,.027,ivory,canopy,.009);
+  box(0,1.623,.028,.76,.018,.024,glow,canopy);
+  // A compact espresso machine occupies one end of the bay.
+  box(-.19,1.117,-.129,.30,.34,.24,black,bay,.03);
+  box(-.19,1.253,.041,.302,.113,.142,black,bay,.031);
+  box(-.19,.97,.066,.30,.044,.182,black,bay,.012);
+  cylinder(-.19,1.181,.067,.053,.041,bronze,bay);
+  cylinder(-.19,1.041,.068,.04,.095,white,bay,.05);
+  for(const s of [-1,1])sphere(-.19+s*.062,1.26,.115,.016,brass,bay,1,1,.4);
+  for(let i=0;i<2;i++){
+   cylinder(.125+.152*i,1.035,-.158,.063,.18,i?clay:cream,bay);
+   cylinder(.125+.152*i,1.136,-.158,.064,.022,wood,bay);
+  }
+  rectObstacle(x,4.47,.80,.69,rotation,'Coffee station');
+  fixtures.push({name:'Coffee worktop',x,z:4.47,w:.797,d:.66,rotation});
+ }
+ function shaftDrawers(){
+  const unit=group(10.505,4.232);unit.name='Shallow kitchen drawers';
+  millwork(0,.462,-.018,.35,.865,.41,.068,walnut,unit,'left');
+  for(let i=0;i<3;i++){
+   box(.025,.229+i*.259,.204,.28,.238,.030,ivory,unit,.009);
+   box(.025,.332+i*.259,.222,.153,.015,.008,bronze,unit,.004);
+  }
+  millwork(0,.923,0,.35,.044,.45,.092,travertine,unit,'left').name='Shaft return worktop';
+  rectObstacle(10.505,4.232,.35,.45,0,'Shallow kitchen drawers');
+ }
  function suiteKitchen(){
-  // Version 2: fridge, sink, dishwasher, hob, and oven are in one run on the north wall.
+  const custom=layout==='social';
   // The run starts at the service shaft. A shallow pull-out larder fills the space in front of it.
-  const back=3.725,front=4.445,top=2.58,shaftX0=10.33,shaftX1=10.67,fridgeX1=11.27,endX=14.17,handle=mat('#5e594c');
+  const back=3.725,front=4.445,top=2.58,shaftX0=10.33,shaftX1=10.67,runStart=custom?10.68:11.27,endX=custom?14.18:14.17,handle=mat('#5e594c');
+  if(custom){kitchenReturn();shaftDrawers()}else{
   const larderW=shaftX1-shaftX0,larderD=front-3.995,larder=group((shaftX0+shaftX1)/2,3.995+larderD/2);larder.name='Kitchen larder pull-out';
   box(0,top/2,0,larderW,top,larderD,walnut,larder,.01);box(0,top/2+.02,larderD/2+.012,larderW-.018,top-.1,.025,walnut,larder,.006);box(larderW/2-.06,1.25,larderD/2+.035,.014,.55,.02,bronze,larder,.004);
   rectObstacle(larder.position.x,larder.position.z,larderW,larderD,0,'Kitchen larder pull-out');
-  const fridgeW=fridgeX1-shaftX1,fridgeD=front-back,fridge=group((shaftX1+fridgeX1)/2,back+fridgeD/2);fridge.name='Kitchen fridge column';
+  const fridgeW=runStart-shaftX1,fridgeD=front-back,fridge=group((shaftX1+runStart)/2,back+fridgeD/2);fridge.name='Kitchen fridge column';
   box(0,top/2,0,fridgeW,top,fridgeD,walnut,fridge,.01);
   for(const [y,h]of [[.47,.80],[1.40,1.02],[2.23,.62]])box(0,y,fridgeD/2+.012,fridgeW-.018,h-.02,.025,walnut,fridge,.006);
   for(const [y,h]of [[.72,.30],[1.20,.55],[2.05,.20]])box(fridgeW/2-.07,y,fridgeD/2+.035,.014,h,.02,bronze,fridge,.004);
   rectObstacle(fridge.position.x,fridge.position.z,fridgeW,fridgeD,0,'Kitchen fridge column');
   fixtures.push({name:'Fridge',x:fridge.position.x,z:fridge.position.z,w:fridgeW,d:fridgeD,rotation:0});
-  const w=endX-fridgeX1,x=(fridgeX1+endX)/2,z=4.105,d=.68,g=group(x,z);g.name='Kitchen counter';
-  box(0,.44,0,w,.84,d,walnut,g);box(0,.055,.33,w-.02,.10,.03,black,g);
+  }
+  const w=endX-runStart,x=(runStart+endX)/2,z=4.105,d=.68,g=group(x,z);g.name='Kitchen counter';
+  if(custom){
+   box(0,.38,0,w,.72,d,walnut,g);
+   box(0,.82,.325,w,.16,.03,walnut,g);
+   box(0,.82,-.325,w,.16,.03,walnut,g);
+   for(const sign of [-1,1])box(sign*(w/2-.012),.82,0,.024,.16,d,walnut,g);
+  }else box(0,.44,0,w,.84,d,walnut,g);
+  box(0,.055,.33,w-.02,.10,.03,black,g);
   // Module widths: landing, sink, dishwasher, preparation, hob with oven, landing.
-  const modules:[string,number][]=[['drawers',.42],['sink',.60],['dishwasher',.60],['drawers',.30],['oven',.60],['drawers',.38]];
+  const modules:[string,number][]=[['drawers',.42],['sink',.60],['dishwasher',.60],['drawers',custom?.90:.30],['oven',.60],['drawers',.38]];
   let left=-w/2,sinkX=0,hobX=0;
   for(const [kind,mw]of modules){
    const xx=left+mw/2;
@@ -310,16 +420,46 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
    else{hobX=xx;box(xx,.12,d/2+.012,mw-.016,.14,.025,ivory,g,.009);box(xx,.52,d/2+.014,mw-.016,.58,.03,black,g,.012);box(xx,.49,d/2+.031,mw-.10,.38,.006,mat('#3b403a',.16),g);box(xx,.76,d/2+.04,mw-.14,.018,.028,bronze,g,.006)}
    left+=mw;
   }
-  box(.01,.91,0,w+.02,.07,d+.04,travertine,g,.025);box(w/2,.49,0,.04,.81,d+.035,travertine,g);
-  box(0,1.31,-.332,w,.76,.027,travertine,g);box(0,2.13,-.13,w,.90,.40,walnut,g,.012);
-  for(let i=0;i<5;i++)box(-w/2+(i+.5)*w/5,2.13,.085,w/5-.012,.875,.025,ivory,g,.006);
-  box(0,1.665,.025,w-.08,.016,.025,new T.MeshStandardMaterial({color:'#fff5d4',emissive:'#ffda99',emissiveIntensity:1.4}),g);
+  if(custom){
+   // The worktop follows the shaft instead of boxing the full depth out of the run.
+   millwork(0,.923,-.009,w,.044,.722,.018,travertine,g,'front',sinkProfile(sinkX,.016,.28,.215)).name='Main worktop';
+   fixtures.push({name:'Main worktop',x,z,w,d:.722,rotation:0});
+  }else{
+   box(.01,.91,0,w+.02,.07,d+.04,travertine,g,.025);box(w/2,.49,0,.04,.81,d+.035,travertine,g);
+  }
+  const uppers=new T.Group();uppers.position.set(x,0,z);overhead.add(uppers);
+  box(0,1.31,-.332,w,.76,.027,travertine,uppers);box(0,2.13,-.13,w,.90,.40,walnut,uppers,.012);
+  if(custom){
+   let edge=-w/2;
+   for(const width of [.42,.60,.60,.45,.45,.60,.38]){
+    box(edge+width/2,2.13,.085,width-.012,.875,.025,ivory,uppers,.009);
+    edge+=width;
+   }
+   for(let i=0;i<9;i++)box(-w/2+.065+i*.036,1.306,-.31,.014,.72,.012,wood,uppers,.005);
+   const light=new T.PointLight('#ffe3b4',1.2,1.85,2);light.position.set(12.54,1.56,4.24);
+   lights.push(light);root.add(light);
+  }else for(let i=0;i<5;i++)box(-w/2+(i+.5)*w/5,2.13,.085,w/5-.012,.875,.025,ivory,uppers,.006);
+  box(0,1.665,.025,w-.08,.016,.025,new T.MeshStandardMaterial({color:'#fff5d4',emissive:'#ffda99',emissiveIntensity:1.4}),uppers);
   box(hobX,.958,0,.58,.022,.50,black,g,.022);for(const xx of [-.13,.13])for(const zz of [-.12,.12]){const ring=mesh(new T.TorusGeometry(.075,.004,5,28),mat('#8a918a'),g);ring.rotation.x=-Math.PI/2;ring.position.set(hobX+xx,.972,zz)}
-  box(hobX,1.655,-.03,.62,.045,.24,black,g);
-  sink(x+sinkX,.96,4.08,.56,.43);
-  rectObstacle(x,z,w+.02,d+.05,0,'Kitchen counter');
-  fixtures.push({name:'Sink',x:x+sinkX,z,w:.56,d:.43,rotation:0},{name:'Hob',x:x+hobX,z,w:.58,d:.50,rotation:0},{name:'Oven',x:x+hobX,z,w:.60,d,rotation:0});
+  box(hobX,1.655,-.03,.62,.045,.24,black,uppers);
+  sink(x+sinkX,custom?.945:.96,4.08,.56,.43);
+  rectObstacle(x,z,custom?w:w+.02,d+.05,0,'Kitchen counter');
+  if(custom)fixtures.push({name:'Dishwasher',x:x+sinkX+.60,z,w:.6,d,rotation:0});
+  fixtures.push({name:'Sink',x:x+sinkX,z:custom?4.08:z,w:.56,d:.43,rotation:0},{name:'Hob',x:x+hobX,z,w:.58,d:.50,rotation:0},{name:'Oven',x:x+hobX,z,w:.60,d,rotation:0});
+  if(custom)return;
   const tray=group(endX-.2,4.02);box(0,.96,0,.30,.02,.26,walnut,tray,.03);cylinder(-.07,1.075,0,.06,.21,white,tray);cylinder(.07,1.04,0,.055,.14,clay,tray);
+ }
+ // Slightly pinched corners and a raised seam keep loose cushions distinct from the seat blocks.
+ function cushion(x:number,y:number,z:number,w:number,h:number,d:number,finish:T.Material,parent:T.Object3D){
+  const geometry=new T.BoxGeometry(2,2,2,20,20,2),p=geometry.attributes.position;
+  for(let i=0;i<p.count;i++){
+   const u=p.getX(i),v=p.getY(i),f=p.getZ(i);
+   const loft=Math.pow(Math.max(0,(1-u*u)*(1-v*v)),.45);
+   const folds=.027*Math.sin(16*u+v*3)*Math.pow(Math.abs(v),4);
+   p.setXYZ(i,u*w*.5*(1-.07*v*v-.018*Math.abs(f)),v*h*.5*(1-.06*u*u-.018*Math.abs(f)),d*.5*f*(.12+.88*loft+folds));
+  }
+  geometry.computeVertexNormals();
+  const pillow=mesh(geometry,finish,parent);pillow.position.set(x,y,z);return pillow;
  }
  function chaiseSofa(x0:number,x1:number,backZ:number,chaiseEnd:number,color:T.Material,side:'east'|'west'='east'){
   // A 2.20 m sofa with a chaise at one end. The low chaise does not block the view of the TV.
@@ -328,15 +468,146 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   box(0,.67,-d/2+.095,w,.57,.19,color,g,.085);box(-s*(w/2-.10),.52,.02,.20,.52,.93,color,g,.085);
   const seatW=(w-cw-.2)/2;for(let i=0;i<2;i++)box(-s*(w/2-.2-seatW*(i+.5)),.535,.07,seatW-.012,.16,.66,color,g,.07);
   box(chaiseX,.535,chaiseZ+.1,cw-.03,.16,cl-.3,color,g,.07);
-  for(const [xx,finish,rz]of [[-w*.3,cream,-.16],[.05,blush,.1],[w/2-cw/2,cream,.12]] as [number,T.Material,number][]){const p=box(s*xx,.78,-d/2+.26,.40,.40,.16,finish,g,.09);p.rotation.z=s*rz;p.rotation.x=.14}
-  box(chaiseX,.62,chaiseZ+cl/2-.35,cw-.1,.025,.5,cream,g,.025);
+  for(const [xx,finish,rz]of [[-w*.3,cream,-.16],[.05,blush,.1],[w/2-cw/2,cream,.12]] as [number,T.Material,number][]){const p=layout==='social'?cushion(s*xx,.796,-d/2+.387,.42,.42,.18,finish,g):box(s*xx,.78,-d/2+.26,.40,.40,.16,finish,g,.09);p.rotation.z=s*rz;p.rotation.x=.14}
+  box(chaiseX,.62,chaiseZ+cl/2-(layout==='social'?.25:.35),cw-.1,.025,.5,cream,g,.025);
   const mainEnd=cz+(d+.03)/2,chaiseCentre=side==='east'?x1-cw/2:x0+cw/2;
   rectObstacle(cx,cz,w,d+.03,0,'Sofa');rectObstacle(chaiseCentre,(mainEnd+chaiseEnd)/2,cw,chaiseEnd-mainEnd,0,'Sofa chaise');
   contact(cx,cz,w+.3,d+.3);contact(chaiseCentre,backZ+cl/2,cw+.3,cl+.3);
   fixtures.push({name:'Sofa with chaise',x:cx,z:cz,w,d:cl,rotation:0});
  }
+ // A low trundle pulls west. The south end of the room is reserved for balcony access.
+ function guestStudio(){
+  const work=desk(10.68,.77,Math.PI/2,1.42,'Studio desk');work.name='Studio desk';
+  chair(11.15,.85,-Math.PI/2,olive,true,'Studio chair').name='Studio chair';
+  closedCabinet(10.645,2.035,1.01,.60,2.58,Math.PI/2,'Studio wardrobe',0,true);
+  box(0,1.59,-.20,1.4,.04,.26,walnut,work,.008);
+  box(0,1.562,-.1,1.28,.012,.014,glow,work);
+  for(let i=0;i<5;i++)book(.18+i*.06,1.74,-.20,.05,.255,.17,work,[clay,cream,sage][i%3]);
+  vase(-.44,1.61,-.18,.075,work);
+  wovenRug(12.58,1.38,2.32,1.96);
+
+  const width=guestBedOpen?1.60:.80, x=14.04-width/2, z=1.30;
+  const bed=group(x,z);bed.name='Studio daybed';
+  const back=width/2,front=-width/2;
+  millwork(0,.17,0,width,.24,2.08,.063,walnut,bed,'all');
+  box(back+.065,.52,0,.13,.96,2.14,walnut,bed,.028);
+  for(const end of [-1,1]){
+   millwork(0,.31,end*1.04,width,.50,.08,.04,walnut,bed,'all');
+   box(front-.01,.18,end*.50,.032,.21,.98,wood,bed,.009);
+   box(front-.031,.22,end*.50,.012,.018,.23,bronze,bed,.004);
+  }
+  box(0,.405,0,width,.23,2,cream,bed,.065).name='Studio mattress';
+  if(guestBedOpen){
+   box(0,.565,.24,width+.045,.12,1.55,linen,bed,.055);
+   box(0,.624,-.44,width+.055,.065,.24,cream,bed,.025);
+   for(const side of [-1,1])box(side*.39,.61,-.75,.71,.18,.40,cream,bed,.085).rotation.x=.14;
+  }else{
+   for(const side of [-1,1])box(.265,.74,side*.495,.22,.47,.97,linen,bed,.09).rotation.z=-.13;
+   for(const [i,dz] of [-.74,-.42,.70].entries()){
+    const pad=cushion(.015,.72,dz,.44,.44,.19,[olive,blush,olive][i],bed);
+    pad.rotation.set(i===1?.25:-.09,Math.PI/2+(i===0?-.3:.18),-.21);
+   }
+  }
+  const cover=guestBedOpen?.652:.543;
+  box(-.02,cover,.51,width+.06,.045,.49,guestBedOpen?olive:clay,bed,.018);
+  box(front-.044,cover-.14,.51,.032,.30,.49,guestBedOpen?olive:clay,bed,.012);
+  for(let i=0;i<4;i++)box(-.02,cover+.024,.29+i*.018,width+.06,.004,.007,cream,bed);
+  obstacle(x+.04,z,width+.18,2.16,'Studio daybed',true);
+  fixtures.push({name:'Studio daybed',x,z,w:width,d:2,rotation:0});
+  contact(x,z,width+.44,2.50);
+  botanicalPrint(14.16,1.61,.91,.61,.82,0,-Math.PI/2);
+  botanicalPrint(14.16,1.61,1.69,.61,.82,1,-Math.PI/2);
+  linenPendant(12.28,1.67);
+ }
+
+ function familyDining(){
+  // Rounded shoulders leave room to slide onto the bench. A central pedestal frees the corners.
+  const x=13.30,z=7.10,w=1.20,d=.82,r=.21;
+  const table=group(x,z);table.name='Dining table with wall bench';
+  const shape=new T.Shape(),a=w/2-.012,b=d/2-.012;
+  shape.moveTo(-a+r,-b);
+  shape.lineTo(a-r,-b);shape.absarc(a-r,-b+r,r,-Math.PI/2,0,false);
+  shape.lineTo(a,b-r);shape.absarc(a-r,b-r,r,0,Math.PI/2,false);
+  shape.lineTo(-a+r,b);shape.absarc(-a+r,b-r,r,Math.PI/2,Math.PI,false);
+  shape.lineTo(-a,-b+r);shape.absarc(-a+r,-b+r,r,Math.PI,1.5*Math.PI,false);
+  const slab=mesh(new T.ExtrudeGeometry(shape,{depth:.027,bevelSize:.012,bevelThickness:.012,bevelSegments:4}),walnut,table);
+  slab.rotation.x=-Math.PI/2;slab.position.y=.723;
+  cylinder(0,.054,0,.276,.042,bronze,table,.258);
+  cylinder(0,.395,0,.147,.64,walnut,table);
+  for(let i=0;i<32;i++){
+   const angle=i*Math.PI/16;
+   cylinder(.147*Math.sin(angle),.395,.147*Math.cos(angle),.011,.638,wood,table);
+  }
+  box(0,.766,0,.35,.006,.80,linen,table,.003);
+  vase(0,.77,0,.084,table);
+  for(let i=0;i<5;i++){
+   const angle=i*2.4,dx=.14*Math.sin(angle),dz=.14*Math.cos(angle),y=1.19+i*.04;
+   beam([0,1,0],[dx,y,dz],.004,olive,table);
+   for(let j=1;j<=3;j++){
+    const t=j/3;
+    sphere(dx*t,1+(y-1)*t,dz*t,.036,sage,table,.64,1.42,.19).rotation.set(.4,angle,.55);
+   }
+  }
+  for(const dx of [-.30,.30]){
+   // Bentwood back, tapered legs and an upholstered seat.
+   const seat=group(x+dx,6.58);seat.name='Dining chair';
+   box(0,.455,0,.465,.10,.46,cream,seat,.047);
+   for(const sx of [-1,1])for(const sz of [-1,1]){
+    const leg=cylinder(.18*sx,.212,.17*sz,.015,.42,walnut,seat,.024);
+    leg.rotation.set(-.12*sz,0,.10*sx);
+   }
+   for(const sx of [-1,1])beam([sx*.19,.39,-.15],[sx*.20,.865,-.17],.03,walnut,seat);
+   const arc=mesh(new T.CylinderGeometry(.31,.30,.21,32,1,true,Math.PI-.85,1.7),walnut.clone(),seat);
+   arc.material.side=T.DoubleSide;arc.position.set(0,.79,.06);
+   rectObstacle(x+dx,6.58,.48,.51,0,'Dining chair');contact(x+dx,6.58,.68,.65);
+  }
+  const bench=group(x,7.71);bench.name='Dining wall bench';
+  // Bypass panels can open behind the pedestal bases without drawer travel.
+  millwork(0,.21,.05,1.24,.40,.44,.058,walnut,bench,'all');
+  for(const dx of [-.305,.305]){
+   const face=dx<0?-.19:-.226;
+   box(dx,.222,face,.617,.325,.018,wood,bench,.007);
+   box(dx,.335,face-.010,.12,.012,.002,bronze,bench);
+   box(dx,.445,-.05,.604,.11,.44,olive,bench,.049);
+   box(dx,.765,.183,.604,.565,.135,olive,bench,.061).rotation.x=.105;
+  }
+  for(const [name,cz,width,depth] of [['Dining table',z,w,d],['Dining bench',7.71,1.24,.55]] as const){
+   rectObstacle(x,cz,width,depth,0,name);fixtures.push({name,x,z:cz,w:width,d:depth,rotation:0});
+   contact(x,cz,width+.24,depth+.2);
+  }
+  botanicalPrint(x-.36,1.68,7.96,.52,.68,0,Math.PI);
+  botanicalPrint(x+.36,1.68,7.96,.52,.68,1,Math.PI);
+  cylinder(x,2.68,z,.105,.04,bronze,upper);
+  cylinder(x,2.32,z,.009,.70,bronze,upper);
+  cylinder(x,1.97,z,.33,.13,bronze,upper,.065);
+  sphere(x,1.899,z,.17,glow,upper,1,.50,1);
+  const light=new T.PointLight('#ffdeb1',1.2,4,2);light.position.set(x,1.77,z);lights.push(light);root.add(light);
+ }
+ function loungeTable(sofaX:number){
+  const x=sofaX+.455,z=7.235,w=.76,d=.40,g=group(x,z);g.name='Living coffee table';
+  // A low capsule centred on the two straight seats. The recessed shelf faces the sofa.
+  millwork(0,.419,0,w,.038,d,d/2,travertine,g,'all').name='Bullnose coffee top';
+  millwork(0,.39,0,w-.032,.02,d-.03,.185,bronze,g,'all');
+  millwork(0,.16,0,w-.095,.035,d-.065,.166,walnut,g,'all');
+  for(const sign of [-1,1]){
+   cylinder(.232*sign,.282,0,.063,.22,walnut,g);
+   cylinder(.232*sign,.104,0,.071,.085,bronze,g);
+   for(let i=0;i<18;i++){
+    const t=i*Math.PI/9;
+    cylinder(.232*sign+.062*Math.cos(t),.28,.062*Math.sin(t),.007,.205,wood,g);
+   }
+  }
+  book(0,.193,0,.218,.028,.157,g,clay);
+  book(.006,.22,0,.235,.023,.163,g,cream);
+  cylinder(.144,.447,.01,.084,.016,walnut,g);
+  cylinder(.144,.50,.01,.042,.09,white,g,.049);
+  cylinder(.144,.546,.01,.04,.002,mat('#563d2b'),g);
+  rectObstacle(x,z,w,d,0,'Coffee table');fixtures.push({name:'Coffee table',x,z,w,d,rotation:0});
+  contact(x,z,w+.23,d+.25);
+ }
  function suiteLiving(){
-  // Version 2 keeps only the kitchen, one dining table, one sofa, and a TV on the wall.
+  if(layout==='social')familyDining();
+  else{
   // The table points to the east window. It seats six: three chairs and a three-seat bench against the south wall.
   // The bench stops at the square column. A wall bench needs no chair clearance behind it.
   const tableX=13.05,tableZ=7.125,tableW=1.70,tableD=.85;
@@ -357,9 +628,32 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   for(const [dx,y]of [[-.38,2.14],[0,2.03],[.38,2.12]]){const xx=tableX+dx;cylinder(xx,(2.63+y+.15)/2,tableZ,.006,2.63-y-.15,black,upper);cylinder(xx,y,tableZ,.11,.28,blueGlass,upper);sphere(xx,y-.02,tableZ,.04,glow,upper)}
   const diningLight=new T.PointLight('#ffddb2',1.2,5,2);diningLight.position.set(tableX,1.94,tableZ);lights.push(diningLight);root.add(diningLight);
   botanicalPrint(tableX-.45,1.55,7.96,.55,.74,0,Math.PI);botanicalPrint(tableX+.45,1.55,7.96,.55,.74,1,Math.PI);
-  // The sofa faces a 55 inch TV on the solid south wall, about 3 m from the window.
+  }
+  // Shift the seating and TV together, preserving their alignment and viewing distance.
   // The chaise is at the west end, so the walkway to the table stays open.
-  const sofaX=10.265;chaiseSofa(9.165,11.365,5.72,7.35,olive,'west');wovenRug(sofaX,7.2,2.2,1.35);
+  const shift=layout==='social'?.47:0,sofaX=10.265+shift;
+  chaiseSofa(9.165+shift,11.365+shift,5.72,7.35,olive,'west');wovenRug(sofaX,7.2,2.2,1.35);
+  if(layout==='social'){
+   loungeTable(sofaX);
+   // Short side drawers avoid the dining path. A recessed arm tray holds remotes.
+   for(const z of [6.18,6.905]){
+    box(sofaX-1.103,.30,z,.022,.234,.656,walnut,furniture,.011);
+    box(sofaX-1.117,.369,z,.011,.014,.194,bronze,furniture,.005);
+   }
+   millwork(sofaX+.997,.791,6.344,.188,.034,.537,.075,walnut,furniture,'all');
+   millwork(sofaX+.997,.809,6.344,.148,.005,.493,.06,wood,furniture,'all');
+   box(sofaX+.995,.826,6.341,.046,.023,.163,black,furniture,.01);
+   cylinder(sofaX+.995,.84,6.292,.014,.004,bronze,furniture);
+   // An inset plinth supports the corner sofa and a stitched throw folds over the chaise.
+   box(sofaX,.063,6.20,2.03,.115,.82,walnut,furniture,.025);
+   box(sofaX-.650,.063,6.935,.74,.115,.66,walnut,furniture,.025);
+   box(sofaX-.650,.48,7.355,.8,.32,.034,cream,furniture,.012);
+   for(let i=0;i<16;i++)box(sofaX-1.020+i*.049,.302,7.36,.018,.06,.02,linen,furniture,.008);
+   for(const x of [sofaX+.065,sofaX+.695]){
+    const p=box(x,.731,5.996,.58,.406,.19,olive,furniture,.085);
+    p.rotation.x=.18;
+   }
+  }
   const tv=group(sofaX,7.965,Math.PI);tv.name='Wall TV';
   // The slatted wall panel hides the cables and stops at the concrete column. It is part of the wall finish.
   const slats=new T.Group();slats.position.set(sofaX,0,7.965);slats.rotation.y=Math.PI;upper.add(slats);
@@ -379,21 +673,6 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   const flush=box(-.035,.95,-.224,.055,.07,.009,mat('#c0ad88',.3,.6),g,.006);flush.castShadow=false;
   rectObstacle(x,z,.47,.70,rot,name);fixtures.push({name,x,z,w:.47,d:.70,rotation:rot});contact(x,z,.62,.85);
  }
- function socialLiving(){
-  wovenRug(12.15,6.65,2.85,2.30);
-  sofa(12.15,5.96,2.60,0,olive,.95);
-  fixtures.push({name:'Living sofa',x:12.15,z:5.96,w:2.60,d:.95,rotation:0});
-  ovalCoffee(12.15,6.98,.85,.40);
-  const media=group(12.15,7.775,Math.PI);media.name='Social media cabinet';
-  box(0,.31,0,2.30,.44,.38,walnut,media,.018);
-  for(const xx of [-.86,-.285,.285,.86])box(xx,.31,.20,.55,.39,.025,ivory,media,.008);
-  box(0,1.36,-.185,2.32,2.60,.035,travertine,media,.008);
-  box(0,1.27,-.11,1.60,.90,.045,black,media,.012).name='Television';
-  box(0,1.27,-.081,1.55,.85,.008,mat('#26322e',.2),media);
-  rectObstacle(12.15,7.775,2.32,.44,Math.PI,'Social media cabinet');
-  fixtures.push({name:'Television',x:12.15,z:7.885,w:1.60,d:.045,rotation:Math.PI});
-  linenPendant(12.15,6.88);
- }
  function bathTub(x:number,z:number,w:number,d:number,rot=0,name='Bath tub'){
   const g=group(x,z,rot);g.name=name;box(0,.28,0,w,.54,d,ivory,g,.065);box(0,.556,0,w+.012,.025,d+.012,white,g,.07);
   const rim=new T.Shape();rim.absellipse(0,0,w*.47,d*.465,0,Math.PI*2,false,0);const hole=new T.Path();hole.absellipse(0,0,w*.405,d*.345,0,Math.PI*2,true,0);rim.holes.push(hole);
@@ -408,6 +687,138 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   box(0,1.50,-d/2+.005,w,.95,.055,walnut,g,.10);box(0,1.5,-d/2+.04,w-.055,.895,.014,mat('#afc3b9',.10,.84),g,.10);
   box(0,1.997,-d/2+.05,w-.08,.017,.025,new T.MeshStandardMaterial({color:'#fff1c6',emissive:'#ffd292',emissiveIntensity:1.3}),g);
   rectObstacle(x,z,w,d,rot,'Bathroom vanity');return g;
+ }
+ function rollingCabinet(){
+  // A centre swivel follows the straight ceiling guide. Casters carry the load.
+  // Local +Z faces the room. Keep every detail inside the 980 x 400 mm envelope.
+  const name='Rolling shoe cabinet',w=.98,d=.40,g=group(5.56,9.62,Math.PI);
+  g.name=name;
+  for(const x of [-.411,.411])for(const z of [-.139,.139]){
+   const wheel=cylinder(x,.069,z,.043,.033,black,g);
+   wheel.rotation.x=Math.PI/2;wheel.name='Locking caster';
+   cylinder(x,.116,z,.017,.041,bronze,g);
+  }
+  // One front pedal operates the linked caster brakes in either position.
+  box(0,.108,.13,.83,.021,.022,black,g,.004);
+  box(0,.095,.15,.046,.026,.057,bronze,g,.004);
+  const pedal=box(0,.08,.173,.168,.017,.05,bronze,g,.005);
+  pedal.name='Central brake pedal';pedal.rotation.x=.18;
+  for(let i=-4;i<=4;i++)box(.016*i,.089,.172,.006,.003,.035,black,g).rotation.x=.18;
+  millwork(0,.153,0,w,.055,d,.047,walnut,g,'all');
+  millwork(0,2.456,0,w,.048,d,.047,walnut,g,'all');
+  box(0,1.306,-.184,.91,2.252,.022,wood,g);
+  for(const side of [-1,1]){
+   millwork(side*.458,1.306,0,.056,2.252,.39,.027,walnut,g,'all');
+   for(let i=0;i<14;i++)cylinder(.481*side,1.306,-.156+i*.024,.008,2.25,wood,g);
+  }
+  // Shelf bays below the key niche and two closed cupboards above it.
+  for(const y of [.404,.632,.86,1.19,1.48,1.78,2.08]){
+   box(0,y,-.007,.864,.022,.344,wood,g);
+  }
+  for(const [low,high] of [[.18,.86],[1.19,2.08],[2.08,2.432]]){
+   for(const side of [-1,1]){
+    box(side*.214,(low+high)/2,.179,.421,high-low-.009,.024,ivory,g,.006).name='Closed storage front';
+    const y=low<1?.73:low+.125;
+    box(side*.038,y,.194,.016,.165,.009,bronze,g,.004);
+   }
+  }
+  // Recessed handhold and a shallow lipped tray keep the centre clear for pulling.
+  box(0,1.026,-.16,.858,.31,.022,walnut,g);
+  for(let i=0;i<34;i++)box(-.4125+i*.025,1.026,-.142,.012,.305,.014,wood,g,.003);
+  box(0,.879,0,.864,.02,.376,travertine,g,.005);
+  box(0,.903,.184,.858,.032,.009,bronze,g,.003);
+  for(const x of [-.186,.186])box(x,1.13,.124,.022,.10,.024,bronze,g,.005);
+  cylinder(0,1.085,.124,.014,.39,bronze,g).rotation.z=Math.PI/2;
+  const shadow=mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false}),g);
+  shadow.rotation.x=-Math.PI/2;shadow.position.y=.038;shadow.castShadow=false;
+  const track=new T.Group();track.name='West hall ceiling guide';upper.add(track);
+  const x0=5.56,z0=9.62,dx=.65,dz=-1.83;
+  const rail=box(x0+dx/2,2.683,z0+dz/2,.055,.034,Math.hypot(dx,dz)+.095,ivory,track,.004);
+  rail.rotation.y=Math.atan2(dx,dz);
+  const channel=box(rail.position.x,2.664,rail.position.z,.018,.005,Math.hypot(dx,dz)+.058,bronze,track);
+  channel.rotation.y=rail.rotation.y;
+  const swivel=cylinder(0,2.571,0,.024,.185,bronze,g);
+  swivel.name='Guide swivel';
+  cylinder(0,2.492,0,.075,.024,walnut,g);
+  rectObstacle(x0,z0,w,d,Math.PI,name);
+  const obstacleBox=obstacles[obstacles.length-1];
+  return (progress:number)=>{
+   const a=Math.min(1,Math.max(0,(progress-.18)/.50))*Math.PI/2;
+   const x=x0+dx*progress,z=z0+dz*progress;
+   g.position.set(x,0,z);g.rotation.y=Math.PI+a;
+   track.visible=furniture.visible;
+   Object.assign(obstacleBox,{x,z,oriented:{w,d,angle:a},w:w*Math.cos(a)+d*Math.sin(a),d:d*Math.cos(a)+w*Math.sin(a)});
+  };
+ }
+ function eastArrival(){
+  // Recess the seat and hooks into the south end of the existing coat run.
+  slidingWardrobe(6.93,6.42,1.04,.42,'Hall coat wardrobe');
+  const g=group(6.93,7.33,Math.PI/2);g.name='Entry shoe bench';
+  box(0,1.21,-.19,.74,2.38,.028,walnut,g);
+  for(let i=0;i<23;i++)box(-.352+i*.032,1.20,-.169,.015,1.41,.016,wood,g,.003);
+  millwork(0,.232,0,.74,.38,.42,.065,walnut,g);
+  millwork(0,.456,0,.74,.085,.42,.065,olive,g);
+  box(0,.235,.204,.593,.30,.015,wood,g,.007);
+  box(0,.342,.216,.148,.014,.011,bronze,g,.005);
+  for(const x of [-.22,0,.22]){
+   box(x,1.55,-.12,.025,.025,.10,bronze,g,.005);
+   box(x,1.58,-.079,.024,.075,.024,brass,g,.005);
+  }
+  millwork(0,2.15,-.015,.74,.52,.39,.04,walnut,g);
+  box(0,2.15,.188,.66,.47,.02,ivory,g,.006);
+  box(0,1.885,.13,.60,.008,.016,glow,g);
+  rectObstacle(6.93,7.33,.74,.44,Math.PI/2,'Entry bench');
+  box(7.977,1.53,8.48,.022,1.24,.68,mat('#c3cabd',.14,.8),upper,.01);
+ }
+ function storeRoom(){
+  // Preserve the washer connection in the south-west corner. Flat doors hide the machine.
+  const laundry=group(3.44,9.52,Math.PI);laundry.name='Store washer cabinet';
+  box(0,.476,-.014,.60,.86,.585,white,laundry,.016).name='Washing machine';
+  cylinder(0,.47,.286,.19,.031,black,laundry).rotation.x=Math.PI/2;
+  for(const sign of [-1,1]){
+   box(.338*sign,.50,0,.023,.93,.69,walnut,laundry);
+   box(.164*sign,.49,.332,.322,.84,.022,ivory,laundry,.005).name='Closed storage front';
+   box(.031*sign,.76,.348,.013,.16,.01,bronze,laundry,.004);
+  }
+  millwork(0,.962,0,.70,.038,.70,.032,travertine,laundry,'left');
+  rectObstacle(3.44,9.52,.70,.70,Math.PI,laundry.name);
+  // A removable panel gives access to the existing connections beside the machine.
+  box(2.892,.493,9.524,.38,.899,.675,walnut,furniture);
+  box(2.892,.493,9.179,.367,.857,.02,ivory,furniture);
+  box(2.892,.962,9.52,.396,.038,.70,travertine,furniture);
+  rectObstacle(2.892,9.52,.396,.70,Math.PI,'Store service panel');
+  closedCabinet(4.04,9.607,.482,.54,2.60,Math.PI,'Store broom cabinet');
+  // Coloured bins, folded towels and a lower handhold distinguish the open bays from the cupboards.
+  function shelves(x:number,z:number,w:number,d:number,angle:number,levels:number[],name:string,linenStack=false){
+   const g=group(x,z,angle);g.name=name;
+   const bottom=levels[0],top=levels[levels.length-1];
+   box(0,(bottom+top)/2,-d/2+.011,w,top-bottom,.022,wood,g);
+   for(const side of [-1,1])box(side*(w/2-.011),(bottom+top)/2,0,.022,top-bottom,d,walnut,g);
+   levels.forEach((y,i)=>{
+    box(0,y,0,w,.024,d,wood,g,.005);
+    if(i===levels.length-1)return;
+    const h=Math.min(.235,levels[i+1]-y-.078);
+    if(linenStack&&i%2===1){
+     for(let j=0;j<3;j++)box(-.02,y+.047+.07*j,.005,w*.74,.069,d*.8,j===1?cream:linen,g,.029);
+    }else{
+     const bays=w>.76?2:1,span=(w-.08)/bays;
+     for(let j=0;j<bays;j++){
+      const centre=span*(j-(bays-1)/2);
+      millwork(centre,y+.014+h/2,0,span-.032,h,d-.055,.027,[sage,cream,clay,linen][(i+j)%4],g,'all');
+      box(centre,y+h*.68,d/2-.024,.10,.032,.008,walnut,g,.003);
+      box(centre,y+h*.68,d/2-.019,.084,.019,.004,linen,g);
+     }
+    }
+   });
+   if(bottom<.2)rectObstacle(x,z,w,d,angle,name);
+  }
+  shelves(2.875,8.712,.866,.355,Math.PI/2,[.115,.55,.935,1.30,1.68,2.06,2.59],'Store linen shelves',true);
+  shelves(3.241,9.657,1.08,.439,Math.PI,[1.34,1.74,2.15,2.59],'Store upper shelves',true);
+  shelves(4.576,9.468,.54,.284,Math.PI,[.11,.54,.94,1.34,1.74,2.15,2.59],'Store shaft shelves');
+  box(3.18,1.315,9.49,.91,.012,.018,glow,furniture);
+  cylinder(3.77,2.67,8.78,.175,.038,glow,upper);
+  const light=new T.PointLight('#ffe3bd',1.2,2.6,2);
+  light.position.set(3.76,2.33,8.78);root.add(light);lights.push(light);
  }
  function correctedBathrooms(){
   bathTub(7.10,5.17,1.72,.74,0,'West bath tub');toilet(7.42,3.52,0,'West WC');vanity(7.70,4.36,.66,.50,-Math.PI/2);
@@ -441,7 +852,7 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  function closedCabinet(x:number,z:number,w:number,d:number,h:number,rot:number,name:string,bottom=0,sliding=false,mirror=false){
   const g=group(x,z,rot);g.name=name;g.userData.sliding=sliding;
   const frontSpace=sliding?.080:.036;
-  box(0,bottom+h/2,-frontSpace/2,w,h,d-frontSpace,walnut,g,.008);
+  if(layout==='social')millwork(0,bottom+h/2,-frontSpace/2,w,h,d-frontSpace,.034,walnut,g);else box(0,bottom+h/2,-frontSpace/2,w,h,d-frontSpace,walnut,g,.008);
   const count=sliding?Math.max(2,Math.ceil(w/1.0)):Math.max(2,Math.ceil(w/.65)),bay=w/count;
   for(let i=0;i<count;i++){
    const xx=-w/2+(i+.5)*bay,front=d/2-.018-(sliding&&i%2?.040:0);
@@ -452,44 +863,92 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   rectObstacle(x,z,w,d,rot,name);if(bottom<.05)contact(x,z,w+.15,d+.15);
   fixtures.push({name,x,z,w,d,rotation:rot});return g;
  }
- function masterSuite(){
-  wovenRug(2.95,6.15,3.25,2.7);
-  const mainBed=bed(2.95,5.84,2,2);mainBed.name='Suite king bed';
-  // A broad upholstered headboard and two reading tables leave both bed sides open.
-  box(2.95,.77,4.785,3.12,1.45,.12,cream,furniture,.04);
-  for(const x of [1.58,4.32])bedside(x,5.12);
-  fixtures.push({name:'Suite king bed',x:2.95,z:5.84,w:2,d:2,rotation:0});
-  const bedroomDesk=desk(.40,6.10,Math.PI/2,1.20,'Bedroom desk');bedroomDesk.name='Bedroom desk';
-  chair(1.05,6.10,-Math.PI/2,sage,true,'Bedroom chair').name='Bedroom chair';
-  fixtures.push({name:'Bedroom desk',x:.40,z:6.10,w:1.20,d:.68,rotation:Math.PI/2});
-  // Shallow folded-clothes storage keeps at least 75 cm at the bed foot.
-  storage(3.68,7.93,2.20,.36,Math.PI,2.45,'Suite extra dressing');
-  closedCabinet(1.14,9.57,2.20,.60,2.45,Math.PI,'Dressing wardrobe south',0,true,true);
-  closedCabinet(2.225,8.40,1.60,.60,2.45,-Math.PI/2,'Dressing wardrobe east',0,true);
-  // A flush filler joins the backs without blocking the drawer fronts.
-  box(2.237,1.225,9.237,.035,2.45,.045,walnut,furniture);
-  wovenRug(1.05,8.55,1.45,1.20);
-  const seat=group(.80,8.12);seat.name='Dressing seat';
-  cylinder(0,.20,0,.24,.35,walnut,seat);cylinder(0,.42,0,.275,.16,cream,seat);
-  rectObstacle(.80,8.12,.55,.55,0,'Dressing seat');contact(.80,8.12,.75,.75);
-  linenPendant(2.95,6.35);linenPendant(1.1,8.50);
-  storage(6.31,6.65,1.35,.26,-Math.PI/2,2.54,'Shallow hall storage');
- }
  function floatingBedside(x:number,z:number){
   // A wall-hung drawer keeps the floor clear. The small reading light has a narrow downward beam.
   const g=group(x,z);g.name='Floating bedside';
-  box(0,.47,0,.50,.18,.38,walnut,g,.012);box(0,.47,.192,.46,.14,.012,ivory,g,.004);box(0,.49,.201,.14,.012,.012,bronze,g,.003);
-  box(0,.566,0,.52,.012,.40,stone,g,.004);book(-.11,.586,-.03,.20,.024,.15,g,sage);cylinder(.13,.64,.02,.045,.13,white,g,.03);
+  if(layout==='social')millwork(0,.47,0,.50,.18,.38,.055,walnut,g);else box(0,.47,0,.50,.18,.38,walnut,g,.012);box(0,.47,.192,layout==='social'?.39:.46,.14,.012,ivory,g,.004);box(0,.49,.201,.14,.012,.012,bronze,g,.003);
+  if(layout==='social')millwork(0,.566,0,.52,.012,.40,.072,stone,g);else box(0,.566,0,.52,.012,.40,stone,g,.004);book(-.11,.586,-.03,.20,.024,.15,g,sage);cylinder(.13,.64,.02,.045,.13,white,g,.03);
   box(0,1.22,-.18,.08,.12,.02,brass,g,.006);beam([0,1.22,-.17],[0,1.31,.03],.014,brass,g);
   cylinder(0,1.25,.05,.065,.12,brass,g,.03);cylinder(0,1.187,.05,.058,.006,glow,g);
   rectObstacle(x,z,.52,.40,0,'Bedside table');contact(x,z,.6,.5);
  }
+ function continuousDressing(){
+  // True tangencies between the long face, the 360 mm outside bend and the 150 mm inside cove.
+  const run=group(0,0);run.name='Continuous dressing';
+  const half=Math.PI/2;
+  function profile(inset:number){
+   const outline=new T.Shape();
+   outline.moveTo(4.864,-7.725-inset);
+   outline.lineTo(2.31,-7.725-inset);
+   outline.absarc(2.31,-8.085,.36-inset,half,Math.PI,false);
+   outline.lineTo(1.95+inset,-9.12);
+   outline.absarc(1.80,-9.12,.15+inset,0,-half,true);
+   outline.lineTo(.035,-9.27-inset);
+   outline.lineTo(.035,-9.883);outline.lineTo(2.26,-9.883);
+   outline.lineTo(2.26,-9.61);outline.lineTo(2.536,-9.61);
+   outline.lineTo(2.536,-8.112);outline.lineTo(4.864,-8.112);
+   outline.closePath();return outline;
+  }
+  function layer(outline:T.Shape,y:number,height:number,finish:T.Material,name:string){
+   const geo=new T.ExtrudeGeometry(outline,{depth:height,bevelEnabled:false,curveSegments:26});
+   const part=mesh(geo,finish,run);part.name=name;
+   part.rotation.x=-half;part.position.y=y;return part;
+  }
+  layer(profile(.056),.018,.084,walnut,'Recessed plinth');
+  layer(profile(.025),.102,2.50,walnut,'Continuous cabinet body');
+  layer(profile(.002),.102,.009,bronze,'Lower inlay');
+  layer(profile(.002),2.589,.011,bronze,'Upper inlay');
+  layer(profile(0),2.60,.05,walnut,'Continuous crown');
+  // Fixed curved cheeks sit flush with the coplanar sliding doors when closed.
+  for(const [x,z,r,a,b,sign] of [[2.31,8.085,.36,half,Math.PI,-1],[1.80,9.12,.15,-half,0,1]]){
+   const arc=new T.Shape();
+   arc.absarc(x,-z,r,a,b,false);arc.absarc(x,-z,r+sign*.025,b,a,true);arc.closePath();
+   const cheek=layer(arc,.117,2.466,ivory,'Curved wardrobe front');cheek.userData.radius=r;
+  }
+  function fronts(name:string,x:number,z:number,length:number,angle:number,count:number,mirror=-1){
+   const g=group(x,z,angle);g.name=name;g.userData.coplanar=true;
+   const width=length/count;
+   for(let i=0;i<count;i++){
+    const dx=(i+.5)*width-length/2;
+    const finish=i===mirror?mat('#bbc7be',.085,.89):ivory;
+    box(dx,1.35,-.0125,width-.004,2.466,.025,finish,g,.002).name='Closed storage front';
+    if(i===mirror){
+     for(const side of [-1,1])box(dx+side*(width/2-.006),1.35,.001,.008,2.466,.004,bronze,g);
+    }else{
+     const grip=dx+(i%2?1:-1)*(width/2-.045);
+     box(grip,1.14,.001,.021,.425,.004,bronze,g,.002);
+     box(grip,1.14,.003,.011,.404,.002,walnut,g);
+    }
+   }
+  }
+  fronts('Bedroom storage wall',3.587,7.725,2.554,Math.PI,4);
+  fronts('Dressing wardrobe east',1.95,8.6025,1.035,-half,2);
+  fronts('Dressing wardrobe south',.9175,9.27,1.765,Math.PI,3,1);
+  // Separate footprints follow the two walls and step around the retained shaft.
+  for(const [name,x,z,w,d,rotation] of [
+   ['Bedroom storage wall',3.7075,7.925,2.315,.40,Math.PI],
+   ['Dressing wardrobe east',2.25,8.4975,1.545,.60,-half],
+   ['Dressing wardrobe south',1.1475,9.5825,2.225,.625,Math.PI],
+   ['Dressing return',2.40,9.44,.28,.34,Math.PI],
+  ] as const){
+   rectObstacle(x,z,w,d,rotation,name);fixtures.push({name,x,z,w,d,rotation});
+  }
+ }
  function suiteMasterSuite(){
-  // Version 2 only. Closed storage on the east wall and opposite the bed. The wall above the bed stays clear.
+  // Closed storage on the east wall and opposite the bed. The wall above the bed stays clear.
   // The bed is centred on the free floor between the window wall and the new wardrobe.
   const wardrobeFront=4.275,bedX=wardrobeFront/2,bedZ=5.84,storageH=2.65;
   wovenRug(bedX,6.35,3.2,2.0);
   const mainBed=bed(bedX,bedZ,2,2);mainBed.name='Suite king bed';
+  if(layout==='social'){
+   for(const sign of [-1,1]){
+    cushion(sign*.43,.865,-.72,.79,.43,.20,cream,mainBed).rotation.x=.20;
+    cushion(sign*.38,.817,-.405,.58,.36,.19,olive,mainBed).rotation.set(.32,.08*sign,.045*sign);
+    box(sign*1.017,.526,.719,.042,.355,.43,clay,mainBed,.016);
+   }
+   box(0,.709,.719,2.07,.041,.43,clay,mainBed,.019);
+   for(let i=0;i<4;i++)box(0,.731,.552+i*.018,2.06,.003,.008,cream,mainBed);
+  }
   box(bedX,.77,4.785,3.60,1.45,.12,cream,furniture,.04);
   for(let i=1;i<9;i++)box(bedX-1.8+i*.4,.77,4.848,.012,1.36,.008,linen,furniture);
   for(const side of [-1,1])floatingBedside(bedX+side*1.355,5.035);
@@ -500,36 +959,40 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   // Wall opposite the bed: 40 cm storage with pull-out rails, shelves, and drawers. About 0.78 m stays clear at the foot of the bed.
   // Sliding doors need no opening space in front of the bed.
   const storageDepth=.40,storageFront=8.125-storageDepth,dressingBack=2.55;
-  closedCabinet((dressingBack+4.875)/2,8.125-storageDepth/2,4.875-dressingBack,storageDepth,storageH,Math.PI,'Bedroom storage wall',0,true);
+  if(layout==='social')continuousDressing();
+  else closedCabinet((dressingBack+4.875)/2,8.125-storageDepth/2,4.875-dressingBack,storageDepth,storageH,Math.PI,'Bedroom storage wall',0,true);
   // Between the curtain and the square column: open shelves flush with the column face.
   const niche=group(.125,7.33);niche.name='Column niche shelf';
   for(const zz of [-.16,.16])box(0,1.30,zz,.25,2.60,.02,walnut,niche);box(-.115,1.30,0,.02,2.60,.30,walnut,niche);
   for(let i=0;i<6;i++)box(0,.08+i*.48,0,.25,.025,.30,walnut,niche);
   for(let i=0;i<3;i++)book(-.02,.25+i*.96,-.08+i*.05,.16,.22,.12,niche,[sage,clay,cream][i]);vase(0,1.53,.05,.06,niche);
   rectObstacle(.125,7.33,.25,.34,0,'Column niche shelf');
+  if(layout!=='social'){
   closedCabinet(1.14,9.57,2.20,.60,storageH,Math.PI,'Dressing wardrobe south',0,true,true);
   // The east wardrobe meets the storage wall at one corner: the same front line, its back on the wall line, and the same top.
   // Its south end stays clear of the south wardrobe front. A flush filler closes the corner gap.
   const runEnd=9.214,runW=runEnd-storageFront;
   closedCabinet(dressingBack-.30,storageFront+runW/2,runW,.60,storageH,-Math.PI/2,'Dressing wardrobe east',0,true);
   box(dressingBack-.60+.0225,storageH/2,(runEnd+9.27)/2,.045,storageH,9.27-runEnd,walnut,furniture);
+  }
   wovenRug(1.20,8.55,1.40,1.20);
   // Dressing window: a seat with deep drawers below and a cabinet above. The glass between them stays clear.
   // The seat starts at the square column and stops at the south wardrobe.
   const seat=group(.225,8.625);seat.name='Dressing window seat';
-  box(0,.21,0,.45,.38,1.25,walnut,seat,.01);
+  if(layout==='social')millwork(0,.21,0,.45,.38,1.25,.04,walnut,seat,'all');else box(0,.21,0,.45,.38,1.25,walnut,seat,.01);
   for(const zz of [-.31,.31]){box(.226,.22,zz,.014,.30,.60,ivory,seat,.004);box(.236,.31,zz,.012,.012,.24,bronze,seat,.003)}
   box(0,.445,0,.44,.07,1.23,cream,seat,.03);box(-.05,.60,.46,.30,.26,.12,blush,seat,.05);
   rectObstacle(.225,8.625,.45,1.25,0,'Dressing window seat');contact(.225,8.625,.6,1.4);
-  const overWindow=group(.20,8.629);overWindow.name='Dressing cabinet above window';
+  const overWindow=group(.20,8.629);overhead.add(overWindow);overWindow.name='Dressing cabinet above window';
   box(0,2.45,0,.40,.46,1.258,walnut,overWindow,.008);for(const zz of [-.3145,.3145])box(.2065,2.45,zz,.012,.43,.62,ivory,overWindow,.004);
   // A linen curtain on a ceiling track can close the dressing at night. It is shown open.
   // The track is on the same line as the cabinet fronts, from the column to the east wardrobe.
-  const runFace=dressingBack-.60;
+  const runFace=layout==='social'?2.31:dressingBack-.60;
   box((.25+runFace)/2,2.685,storageFront,runFace-.25,.025,.04,black,upper);
   for(let i=0;i<7;i++)box(.29+i*.042,1.345,storageFront+Math.sin(i*1.3)*.03,.05,2.63,.04,linen,upper,.012);
   linenPendant(bedX,6.35);linenPendant(1.1,8.50);
-  storage(6.31,6.65,1.35,.26,-Math.PI/2,2.54,'Shallow hall storage');
+  if(layout==='social')storage(6.31,6.58,1.21,.26,-Math.PI/2,2.54,'Shallow hall storage');
+  else storage(6.31,6.65,1.35,.26,-Math.PI/2,2.54,'Shallow hall storage');
  }
  function cloud(parent:T.Object3D,x:number,y:number,z:number,scale=1,flat=false){
   const g=new T.Group();g.position.set(x,y,z);g.scale.setScalar(scale);parent.add(g);
@@ -564,37 +1027,84 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   }
   const light=new T.PointLight('#ffe1af',1.2,5,2);light.position.set(1.75,2.55,2.85);root.add(light);lights.push(light);
  }
+ function mediaOffice(){
+  wovenRug(6.23,1.43,2.38,2.18);
+  // One west-wall work bay. The drawer unit is recessed behind the curved writing edge.
+  const work=desk(4.35,.76,Math.PI/2,1.46,'Gaming worktop');work.name='Gaming desk';
+  box(-.478,.365,-.028,.413,.73,.536,walnut,work,.023);
+  for(let i=0;i<3;i++){
+   box(-.478,.173+i*.213,.249,.40,.195,.024,ivory,work,.011);
+   box(-.478,.245+i*.213,.264,.17,.011,.008,bronze,work,.003);
+  }
+  box(0,1.45,-.20,1.42,.04,.255,walnut,work,.012);
+  box(0,1.425,-.10,1.34,.009,.012,glow,work);
+  for(let i=0;i<5;i++)book(.12+i*.054,1.59,-.20,.05,.235,.145,work,[clay,cream,olive][i%3]);
+  chair(4.97,.585,-Math.PI/2,olive,true,'Gaming chair').name='Gaming chair';
+  closedCabinet(4.30,2.245,1.455,.58,2.58,Math.PI/2,'Office storage wall',0,true);
+  // The head of the new media wall spans the TV recess, between the tall end units.
+  const east=-Math.PI/2;
+  closedCabinet(7.775,.155,.275,.43,2.58,east,'Office cable tower');
+  closedCabinet(7.775,2.58,.80,.43,2.58,east,'Office games tower');
+  closedCabinet(7.82,1.235,1.864,.34,.63,east,'Office wall cabinets',1.95);
+  const consoleUnit=closedCabinet(7.79,1.235,1.864,.40,.365,east,'Gaming media cabinet',.14);
+  millwork(0,.521,0,1.865,.032,.44,.065,walnut,consoleUnit);
+  for(let i=0;i<14;i++)box(-.3+i*.046,.541,-.136,.027,.007,.065,black,consoleUnit,.003);
+  const tv=group(7.88,1.235,east);tv.name='Office television';
+  box(0,1.24,-.078,1.86,1.40,.035,walnut,tv,.009);
+  for(const s of [-1,1])box(s*.88,1.24,-.053,.009,1.37,.009,glow,tv);
+  box(0,1.905,.06,1.77,.018,.235,wood,tv,.008);
+  box(0,.623,.035,1.00,.072,.10,black,tv,.025);
+  officeScreen(tv,1.242);
+  // Two individual seats, a recessed plinth, thin curved arms and a drawer on each side.
+  const couch=group(6.105,1.235,Math.PI/2);couch.name='Gaming sofa';
+  millwork(0,.103,0,1.48,.105,.645,.085,walnut,couch,'all');
+  millwork(0,.252,0,1.64,.225,.795,.12,olive,couch,'all');
+  box(0,.585,-.305,1.59,.67,.19,olive,couch,.09);
+  for(const side of [-1,1]){
+   const x=side*.347;
+   box(x,.411,.08,.68,.155,.595,olive,couch,.072).name='Loveseat seat';
+   cushion(x,.693,-.13,.685,.511,.209,olive,couch).rotation.x=.17;
+   millwork(side*.755,.479,0,.135,.40,.74,.065,olive,couch,'all');
+   box(x,.242,.397,.642,.15,.014,walnut,couch,.006);
+   box(x,.282,.406,.163,.012,.008,bronze,couch,.003);
+  }
+  cushion(-.507,.617,.085,.38,.35,.155,blush,couch).rotation.set(.23,.41,-.22);
+  rectObstacle(6.105,1.235,1.65,.83,Math.PI/2,'Sofa');
+  fixtures.push({name:'Office loveseat',x:6.105,z:1.235,w:1.65,d:.83,rotation:Math.PI/2});
+  contact(6.105,1.235,1.18,1.99);linenPendant(6.27,1.55);
+ }
+ function officeScreen(tv:T.Group,height:number){
+  const diagonal=1.80,screenW=diagonal*16/Math.hypot(16,9),screenH=diagonal*9/Math.hypot(16,9);
+  box(0,height,0,screenW+.035,screenH+.035,.045,black,tv,.012).name='Television';
+  box(0,height,.027,screenW,screenH,.008,mat('#263b40',.22),tv).name='Office TV screen';
+  rectObstacle(tv.position.x,tv.position.z,screenW+.035,.06,tv.rotation.y,'Office television');
+  fixtures.push({name:'Television',x:tv.position.x,z:tv.position.z,w:screenW,d:.045,rotation:tv.rotation.y});
+ }
  function gamingRoom(){
-  const revised=layout==='suite';
-  wovenRug(5.80,1.57,2.80,2.15);
-  const work=revised?desk(4.34,.66,Math.PI/2,1.30):desk(4.35,1.82,Math.PI/2,1.60);work.name='Gaming desk';
+  if(layout==='social')return mediaOffice();
+   wovenRug(5.80,1.57,2.80,2.15);
+  const work=desk(4.34,.66,Math.PI/2,1.30);work.name='Gaming desk';
   // Keep the drawers inside the desk and clear of the entrance door.
-  const drawerX=revised?.38:.53;
+  const drawerX=.38;
   box(drawerX,.385,0,.43,.67,.54,walnut,work,.012);
   for(let row=0;row<3;row++){
    box(drawerX,.17+row*.215,.277,.40,.195,.025,ivory,work,.009);
    box(drawerX,.22+row*.215,.296,.16,.016,.012,bronze,work,.004);
   }
-  (revised?chair(4.97,.66,-Math.PI/2,olive,true,'Gaming chair'):chair(5.24,1.75,-Math.PI/2,olive,true,'Gaming chair')).name='Gaming chair';
-  (revised?sofa(6.10,1.22,2.40,-Math.PI/2,olive,.80):sofa(5.50,.43,2.40,0,olive,.80)).name='Gaming sofa';
+  chair(4.97,.66,-Math.PI/2,olive,true,'Gaming chair').name='Gaming chair';
+  sofa(6.10,1.22,2.40,-Math.PI/2,olive,.80).name='Gaming sofa';
   closedCabinet(7.65,1.50,2.96,.60,2.45,-Math.PI/2,'Office storage wall',0,true);
-  closedCabinet(4.17,revised?2.14:1.82,1.60,.28,revised?.58:.72,Math.PI/2,'Office wall cabinets',revised?1.92:1.68);
-  if(revised)closedCabinet(4.22,2.14,1.05,.36,.50,Math.PI/2,'Gaming media cabinet');
-  else closedCabinet(6.20,2.80,1.05,.36,.50,Math.PI,'Gaming media cabinet');
-  const tableW=revised?.60:.65,tableD=revised?.36:.42;
-  const table=revised?closedCabinet(5.49,2.13,tableW,tableD,.40,-Math.PI/2,'Office storage table'):closedCabinet(6.37,1.87,tableW,tableD,.40,0,'Office storage table');
+  closedCabinet(4.17,2.14,1.60,.28,.58,Math.PI/2,'Office wall cabinets',1.92);
+  closedCabinet(4.22,2.14,1.05,.36,.50,Math.PI/2,'Gaming media cabinet');
+  const tableW=.60,tableD=.36;
+  const table=closedCabinet(5.49,2.13,tableW,tableD,.40,-Math.PI/2,'Office storage table');
   box(0,.414,0,tableW,.028,tableD,travertine,table,.012);
-  const tv=revised?group(4.04,2.14,Math.PI/2):group(6.40,2.97,Math.PI);tv.name='Office television';
-  // Screen size is measured across its active 16:9 diagonal, excluding the frame.
-  const diagonal=1.80,screenW=diagonal*16/Math.hypot(16,9),screenH=diagonal*9/Math.hypot(16,9);
-  box(0,1.38,0,screenW+.035,screenH+.035,.045,black,tv,.012).name='Television';
-  box(0,1.38,.027,screenW,screenH,.008,mat('#263b40',.22),tv).name='Office TV screen';
-  rectObstacle(tv.position.x,tv.position.z,screenW+.035,.06,tv.rotation.y,'Office television');
-  fixtures.push({name:'Television',x:tv.position.x,z:tv.position.z,w:screenW,d:.045,rotation:tv.rotation.y});
+  const tv=group(4.04,2.14,Math.PI/2);tv.name='Office television';
+  officeScreen(tv,1.38);
   linenPendant(6.10,1.58);
  }
  function outdoorBench(x:number,z:number,w:number,d:number,rot=0){
-  const g=group(x,z,rot);g.name='Balcony storage bench';box(0,.24,0,w,.39,d,teak,g,.022);for(let i=0;i<Math.round(w/.085);i++)box(-w/2+.04+i*.085,.25,d/2+.01,.045,.33,.02,walnut,g,.006);
+  const g=group(x,z,rot);g.name='Balcony storage bench';if(layout==='social')millwork(0,.24,0,w,.39,d,.075,teak,g);else box(0,.24,0,w,.39,d,teak,g,.022);for(let i=0;i<Math.round(w/.085);i++)box(-w/2+.04+i*.085,.25,d/2+.01,.045,.33,.02,walnut,g,.006);
   box(0,.47,0,w-.04,.14,d-.015,linen,g,.055);box(0,.70,-d/2+.035,w,.40,.08,linen,g,.05);for(const xx of [-w*.32,w*.32])box(xx,.69,-d*.16,.34,.32,.11,sage,g,.07);rectObstacle(x,z,w,d,rot,'Balcony storage bench');return g;
  }
  function planter(x:number,z:number,w:number,d:number,h=.52){
@@ -617,10 +1127,10 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
  }
 
  // Reference colours and seating, within the checked room dimensions.
- // Version 2 has its own bedroom suite, kitchen, and living room. Versions 1 and 3 keep their shared code.
- if(layout==='suite'){suiteMasterSuite();suiteKitchen();suiteLiving();}
- else{if(layout==='social')masterSuite();else luxuryLiving();grandKitchen();grandDining();}
- slidingWardrobe(6.93,6.80,1.80,.42,'Hall coat wardrobe');
+ if(layout==='original'){luxuryLiving();grandKitchen();grandDining();}
+ else{suiteMasterSuite();suiteKitchen();suiteLiving();}
+ if(layout==='social')eastArrival();
+ else slidingWardrobe(6.93,6.80,1.80,.42,'Hall coat wardrobe');
  slidingWardrobe(8.57,3.05,1.00,.60,'Small hall wardrobe');
 
  if(layout==='original'){
@@ -628,16 +1138,30 @@ export function buildHome(artwork?:T.Texture,layout:LayoutVersion='original'){
   girlRoom();
  }else{childrenRoom();gamingRoom();}
  // The west wall holds storage and leaves both master balcony doors clear.
- if(layout==='social')socialLiving();
+ if(layout==='social')guestStudio();
  else{rug(12.4,1.65,3.15,2.64);bed(13.02,1.51,1.8,2.1,-Math.PI/2);bedside(13.62,.28);wardrobe(10.65,1.25,2.40,.60,Math.PI/2);art(14.10,1.67,1.5,1.2,.75,-Math.PI/2);pendant(11.15,1.5,.26);}
  correctedBathrooms();
- // Utility room: laundry and a compact WC.
+ const moveEntry=layout==='social'?rollingCabinet():null;
+ if(layout==='social')storeRoom();
+ else{
  box(3.05,.46,9.49,.62,.88,.64,white,furniture,.025);const drum=mesh(new T.CylinderGeometry(.215,.215,.04,32),black,furniture);drum.rotation.x=Math.PI/2;drum.position.set(3.05,.44,9.14);const drumGlass=mesh(new T.CylinderGeometry(.16,.16,.046,32),glass,furniture);drumGlass.rotation.x=Math.PI/2;drumGlass.position.copy(drum.position);box(3.08,.94,9.49,.74,.06,.71,wood,furniture);obstacle(3.05,9.49,.68,.69,'Washing machine',true);box(3.70,.74,9.58,.52,.48,.54,wood,furniture,.02);sphere(3.70,1.02,9.58,.21,white,furniture,1,.17,1);obstacle(3.70,9.58,.55,.57,'Utility basin',true);toilet(4.54,9.22,Math.PI,'Utility WC');
+ }
  // Entry storage and the new internal threshold.
- box(5.24,.28,7.99,.44,.50,.92,wood,furniture,.025);obstacle(5.24,7.99,.46,.94,'Entry bench',true);box(5.22,1.60,7.93,.025,.90,.72,mat('#c3cabd',.14,.8),upper);rug(5.67,9.2,.77,.95);rug(7.35,8.8,.74,1.35);box(6.575,.045,8.95,.28,.02,1.20,brass);for(const z of [8.33,9.57])box(6.57,1.075,z,.29,2.15,.038,wood,upper);box(6.57,2.16,8.95,.29,.05,1.28,wood,upper);
+ if(layout==='social')rug(7.35,8.8,.74,1.35);
+ else{
+  box(5.24,.28,7.99,.44,.50,.92,wood,furniture,.025);
+  obstacle(5.24,7.99,.46,.94,'Entry bench',true);
+  box(5.22,1.60,7.93,.025,.90,.72,mat('#c3cabd',.14,.8),upper);
+  rug(5.67,9.2,.77,.95);rug(7.35,8.8,.74,1.35);
+ }
+ box(6.575,.045,8.95,.28,.02,1.20,brass);for(const z of [8.33,9.57])box(6.57,1.075,z,.29,2.15,.038,wood,upper);box(6.57,2.16,8.95,.29,.05,1.28,wood,upper);
  luxuryBalconies();
  // Sheer curtains are kept above the cut plane in the overhead views.
  function curtains(x:number,z:number,width:number,rot=0,drapes=false){const g=new T.Group();g.position.set(x,0,z);g.rotation.y=rot;upper.add(g);box(0,2.47,0,width+.28,.035,.035,black,g);const fabric=new T.MeshStandardMaterial({color:'#f0eadb',roughness:1,transparent:true,opacity:.73,side:T.DoubleSide});for(const side of [-1,1])for(let i=0;i<9;i++){const xx=side*(width/2+.02)-side*i*.045;box(xx,1.27,Math.sin(i*1.1)*.035,.052,2.33,.035,fabric,g,.012)}if(drapes)for(const side of [-1,1])for(let i=0;i<6;i++)box(side*(width/2+.14-i*.035),1.25,.07+Math.sin(i)*.022,.050,2.37,.045,linen,g,.017)}
- curtains(5.6,.08,1.8,0,true);curtains(12.6,.09,1.8);curtains(.09,3,1.8,Math.PI/2);curtains(.09,6,1.8,Math.PI/2,true);curtains(14.11,6.1,1.8,Math.PI/2,true);
- return {root,furniture,upper,ceiling,fixtures,obstacles,lights,textures,layout,...getLayout(layout),polygons:[shell,...balconies.map(b=>b.points)]};
+ curtains(5.6,.08,1.8,0,true);curtains(12.6,.09,layout==='social'?2.54:1.8);curtains(.09,3,1.8,Math.PI/2);curtains(.09,6,1.8,Math.PI/2,true);curtains(14.11,6.1,1.8,Math.PI/2,true);
+ if(layout==='social'){
+  floorShadows(root,obstacles,false);
+  floorShadows(furniture,obstacles.filter(o=>o.name!=='Rolling shoe cabinet'),true);
+ }
+ return {root,furniture,upper,ceiling,overhead,horizon,moveEntry,fixtures,obstacles,lights,textures,layout,guestBedOpen,...getLayout(layout),polygons:[shell,...balconies.map(b=>b.points)]};
 }
